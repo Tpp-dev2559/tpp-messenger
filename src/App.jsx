@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
-  Building2,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -1096,19 +1095,6 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('locations')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                  activeTab === 'locations'
-                    ? 'bg-white text-blue-600 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Building2 className="h-4 w-4 shrink-0" />
-                <span className="truncate">จัดการสถานที่ (Locations)</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setActiveTab('settings')}
                 className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                   activeTab === 'settings'
@@ -1943,44 +1929,54 @@ export default function App() {
           </section>
         )}
 
-        {/* VIEW 4: Locations Tab (Staff & Admin) */}
-        {canManageTrips && activeTab === 'locations' && (
-          <LocationsTab
-            sortedLocations={sortedLocations}
-            loadingLocations={loadingLocations}
-            loadingTppDistances={loadingTppDistances}
-            onRefresh={fetchLocations}
-            onLocationAdded={(loc) =>
-              setLocations((prev) =>
-                [...prev, loc].sort((a, b) =>
-                  (a.name || '').localeCompare(b.name || '', 'th'),
-                ),
-              )
-            }
-            onLocationDeleted={(id) =>
-              setLocations((prev) => prev.filter((item) => item.id !== id))
-            }
-          />
-        )}
-
-        {/* VIEW 5: Settings Tab (Scoped for Staff, Full for Admin) */}
+        {/* VIEW 4: Settings Tab (Scoped for Staff, Full for Admin + Locations Management) */}
         {canManageTrips && activeTab === 'settings' && (
-          <AdminSettingsTab
-            settings={appSettings}
-            isAdmin={isAdmin}
-            onSettingsUpdated={(updated) => setAppSettings(updated)}
-            onPhotosCleaned={(cleanedIds) => {
-              const idSet = new Set(cleanedIds)
-              setTrips((prev) =>
-                prev.map((trip) => ({
-                  ...trip,
-                  trip_stops: trip.trip_stops.map((stop) =>
-                    idSet.has(stop.id) ? { ...stop, photo_url: null } : stop,
+          <div className="space-y-8">
+            <AdminSettingsTab
+              settings={appSettings}
+              isAdmin={isAdmin}
+              onSettingsUpdated={(updated) => setAppSettings(updated)}
+              onPhotosCleaned={(cleanedIds) => {
+                const idSet = new Set(cleanedIds)
+                setTrips((prev) =>
+                  prev.map((trip) => ({
+                    ...trip,
+                    trip_stops: trip.trip_stops.map((stop) =>
+                      idSet.has(stop.id) ? { ...stop, photo_url: null } : stop,
+                    ),
+                  })),
+                )
+              }}
+            />
+
+            <LocationsTab
+              sortedLocations={sortedLocations}
+              loadingLocations={loadingLocations}
+              loadingTppDistances={loadingTppDistances}
+              onRefresh={fetchLocations}
+              onLocationAdded={(loc) =>
+                setLocations((prev) =>
+                  [...prev, loc].sort((a, b) =>
+                    (a.name || '').localeCompare(b.name || '', 'th'),
                   ),
-                })),
-              )
-            }}
-          />
+                )
+              }
+              onLocationUpdated={(updatedLoc) =>
+                setLocations((prev) =>
+                  prev
+                    .map((item) =>
+                      item.id === updatedLoc.id ? updatedLoc : item,
+                    )
+                    .sort((a, b) =>
+                      (a.name || '').localeCompare(b.name || '', 'th'),
+                    ),
+                )
+              }
+              onLocationDeleted={(id) =>
+                setLocations((prev) => prev.filter((item) => item.id !== id))
+              }
+            />
+          </div>
         )}
       </main>
 

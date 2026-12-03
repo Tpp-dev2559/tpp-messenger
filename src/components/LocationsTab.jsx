@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react'
 import {
+  CheckCircle2,
   ExternalLink,
   Link2,
   Loader2,
   MapPin,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
@@ -23,8 +26,10 @@ export default function LocationsTab({
   loadingTppDistances,
   onRefresh,
   onLocationAdded,
+  onLocationUpdated,
   onLocationDeleted,
 }) {
+  const [editingLocation, setEditingLocation] = useState(null)
   const [newLocationName, setNewLocationName] = useState('')
   const [newLocationLat, setNewLocationLat] = useState('')
   const [newLocationLng, setNewLocationLng] = useState('')
@@ -39,6 +44,7 @@ export default function LocationsTab({
   const [mapsUrlStatus, setMapsUrlStatus] = useState({ type: '', text: '' })
   const [resolvingMapsUrl, setResolvingMapsUrl] = useState(false)
   const mapsUrlSeqRef = useRef(0)
+  const formCardRef = useRef(null)
 
   async function handleSearchNominatim() {
     const query = placeQuery.trim()
@@ -165,7 +171,37 @@ export default function LocationsTab({
     })
   }
 
-  async function handleCreateLocation(e) {
+  function resetFormFields() {
+    setEditingLocation(null)
+    setNewLocationName('')
+    setNewLocationLat('')
+    setNewLocationLng('')
+    setPlaceQuery('')
+    setPlaceResults([])
+    setMapsUrlInput('')
+    setMapsUrlStatus({ type: '', text: '' })
+    setResolvingMapsUrl(false)
+  }
+
+  function handleStartEdit(location) {
+    setEditingLocation(location)
+    setNewLocationName(location.name || '')
+    setNewLocationLat(
+      location.lat !== null && location.lat !== undefined ? String(location.lat) : '',
+    )
+    setNewLocationLng(
+      location.lng !== null && location.lng !== undefined ? String(location.lng) : '',
+    )
+    setPlaceQuery('')
+    setPlaceResults([])
+    setMapsUrlInput('')
+    setMapsUrlStatus({ type: '', text: '' })
+    setResolvingMapsUrl(false)
+    setLocationFeedback({ type: '', text: '' })
+    formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  async function handleSubmitLocation(e) {
     e.preventDefault()
     setLocationFeedback({ type: '', text: '' })
 
@@ -189,33 +225,52 @@ export default function LocationsTab({
 
     setSavingLocation(true)
     try {
-      const { data, error } = await supabase
-        .from('locations')
-        .insert({
-          name: trimmedName,
-          lat: latNum,
-          lng: lngNum,
+      if (editingLocation) {
+        const { data, error } = await supabase
+          .from('locations')
+          .update({
+            name: trimmedName,
+            lat: latNum,
+            lng: lngNum,
+          })
+          .eq('id', editingLocation.id)
+          .select()
+          .single()
+
+        if (error) throw error
+
+        if (onLocationUpdated) {
+          onLocationUpdated(data)
+        }
+        resetFormFields()
+        setLocationFeedback({
+          type: 'success',
+          text: `อัปเดตสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
+            data.lng,
+          ).toFixed(4)}) เรียบร้อยแล้ว`,
         })
-        .select()
-        .single()
+      } else {
+        const { data, error } = await supabase
+          .from('locations')
+          .insert({
+            name: trimmedName,
+            lat: latNum,
+            lng: lngNum,
+          })
+          .select()
+          .single()
 
-      if (error) throw error
+        if (error) throw error
 
-      onLocationAdded(data)
-      setNewLocationName('')
-      setNewLocationLat('')
-      setNewLocationLng('')
-      setPlaceQuery('')
-      setPlaceResults([])
-      setMapsUrlInput('')
-      setMapsUrlStatus({ type: '', text: '' })
-      setResolvingMapsUrl(false)
-      setLocationFeedback({
-        type: 'success',
-        text: `บันทึกสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
-          data.lng,
-        ).toFixed(4)}) เรียบร้อยแล้ว`,
-      })
+        onLocationAdded(data)
+        resetFormFields()
+        setLocationFeedback({
+          type: 'success',
+          text: `บันทึกสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
+            data.lng,
+          ).toFixed(4)}) เรียบร้อยแล้ว`,
+        })
+      }
     } catch (err) {
       setLocationFeedback({
         type: 'error',
@@ -244,6 +299,9 @@ export default function LocationsTab({
       if (error) throw error
 
       onLocationDeleted(location.id)
+      if (editingLocation && editingLocation.id === location.id) {
+        resetFormFields()
+      }
       setLocationFeedback({
         type: 'success',
         text: `ลบสถานที่ "${location.name}" เรียบร้อยแล้ว`,
@@ -260,14 +318,17 @@ export default function LocationsTab({
 
   return (
     <section className="mx-auto max-w-4xl space-y-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div
+        ref={formCardRef}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+      >
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
               จัดการสถานที่ (Locations) และพิกัดแผนที่
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              เพิ่มสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการค้นหาชื่อสถานที่ หรือวางลิงก์ Google Maps เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
+              เพิ่มหรือแก้ไขสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการค้นหาชื่อสถานที่ หรือวางลิงก์ Google Maps เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
             </p>
           </div>
           <button
@@ -391,10 +452,31 @@ export default function LocationsTab({
           </div>
         </div>
 
-        {/* Save Location Form */}
+        {/* Save / Edit Location Form */}
+        {editingLocation && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800">
+            <span className="inline-flex items-center gap-1.5">
+              <Pencil className="h-3.5 w-3.5" />
+              กำลังแก้ไขสถานที่: &quot;{editingLocation.name}&quot;
+            </span>
+            <button
+              type="button"
+              onClick={resetFormFields}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100"
+            >
+              <X className="h-3 w-3" />
+              <span>ยกเลิกการแก้ไข</span>
+            </button>
+          </div>
+        )}
+
         <form
-          onSubmit={handleCreateLocation}
-          className="grid grid-cols-1 gap-4 rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:grid-cols-12 sm:items-end"
+          onSubmit={handleSubmitLocation}
+          className={`grid grid-cols-1 gap-4 rounded-xl border p-4 sm:grid-cols-12 sm:items-end ${
+            editingLocation
+              ? 'border-amber-200 bg-amber-50/40'
+              : 'border-blue-100 bg-blue-50/40'
+          }`}
         >
           <div className="sm:col-span-5">
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -444,12 +526,21 @@ export default function LocationsTab({
             <button
               type="submit"
               disabled={savingLocation}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-60 ${
+                editingLocation
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
             >
               {savingLocation ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>กำลังบันทึก...</span>
+                </>
+              ) : editingLocation ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>บันทึกการแก้ไข</span>
                 </>
               ) : (
                 <>
@@ -495,7 +586,7 @@ export default function LocationsTab({
                   <th className="px-5 py-3">ชื่อสถานที่</th>
                   <th className="px-5 py-3">พิกัด (Lat, Lng)</th>
                   <th className="px-5 py-3 text-right">ระยะห่างจาก TPP</th>
-                  <th className="w-28 px-5 py-3 text-center">จัดการ</th>
+                  <th className="w-36 px-5 py-3 text-center">จัดการ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -554,20 +645,30 @@ export default function LocationsTab({
                           <span className="text-slate-400">-</span>
                         )}
                       </td>
-                      <td className="px-5 py-3 text-center">
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => handleDeleteLocation(loc)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
-                        >
-                          {isDeleting ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                          <span>ลบ</span>
-                        </button>
+                      <td className="px-5 py-3 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(loc)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>แก้ไข</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleDeleteLocation(loc)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>ลบ</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
