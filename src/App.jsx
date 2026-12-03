@@ -94,6 +94,44 @@ function findLocationByName(name, locationsList) {
   )
 }
 
+function isShortGoogleMapsUrl(url) {
+  return /(?:maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url || '')
+}
+
+async function expandGoogleMapsUrl(shortUrl) {
+  const cleanUrl = shortUrl.trim()
+
+  // Primary: unshorten.me JSON API
+  try {
+    const res = await fetch(`https://unshorten.me/json/${encodeURIComponent(cleanUrl)}`)
+    if (res.ok) {
+      const data = await res.json()
+      if (data?.success && data?.resolved_url) {
+        return { resolvedUrl: data.resolved_url, htmlContent: '' }
+      }
+    }
+  } catch {
+    // Fall through to AllOrigins fallback
+  }
+
+  // Fallback: AllOrigins proxy (returns final URL in status.url and page HTML in contents)
+  const fallbackRes = await fetch(
+    `https://api.allorigins.win/get?url=${encodeURIComponent(cleanUrl)}`,
+  )
+  if (!fallbackRes.ok) {
+    throw new Error(`ไม่สามารถขยายลิงก์สั้นได้ (HTTP ${fallbackRes.status})`)
+  }
+  const fallbackData = await fallbackRes.json()
+  const resolvedUrl = fallbackData?.status?.url || ''
+  const htmlContent = fallbackData?.contents || ''
+
+  if (!resolvedUrl && !htmlContent) {
+    throw new Error('ไม่สามารถขยายลิงก์สั้นได้')
+  }
+
+  return { resolvedUrl, htmlContent }
+}
+
 function parseGoogleMapsUrl(rawUrl) {
   if (!rawUrl || !rawUrl.trim()) return null
   let decoded = rawUrl.trim()
@@ -104,21 +142,24 @@ function parseGoogleMapsUrl(rawUrl) {
   }
 
   // Prefer exact pin coordinates (!3d...!4d...) over viewport center (@...)
-  const pinMatch = decoded.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+  const pinMatch = decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
   if (pinMatch) {
     return { lat: pinMatch[1], lng: pinMatch[2] }
   }
 
-  const atMatch = decoded.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/)
+  const atMatch = decoded.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/)
   if (atMatch) {
     return { lat: atMatch[1], lng: atMatch[2] }
   }
 
-  const queryMatch = decoded.match(
-    /[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
-  )
+  const queryMatch = decoded.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/)
   if (queryMatch) {
     return { lat: queryMatch[1], lng: queryMatch[2] }
+  }
+
+  const searchMatch = decoded.match(/\/search\/(-?\d+\.\d+),\+?(-?\d+\.\d+)/)
+  if (searchMatch) {
+    return { lat: searchMatch[1], lng: searchMatch[2] }
   }
 
   return null
@@ -192,7 +233,9 @@ export default function App() {
   const [searchingPlace, setSearchingPlace] = useState(false)
   const [placeResults, setPlaceResults] = useState([])
   const [mapsUrlInput, setMapsUrlInput] = useState('')
-  const [mapsUrlStatus, setMapsUrlStatus] = useState('')
+  const [mapsUrlStatus, setMapsUrlStatus] = useState({ type: '', text: '' })
+  const [resolvingMapsUrl, setResolvingMapsUrl] = useState(false)
+  const mapsUrlSeqRef = useRef(0)
 
   // Inline insert-stop state for Mobile View
   const [insertStopTripId, setInsertStopTripId] = useState(null)
@@ -718,25 +761,80 @@ export default function App() {
     })
   }
 
-  function handleGoogleMapsUrlChange(value) {
+  async function handleGoogleMapsUrlChange(value) {
     setMapsUrlInput(value)
-    if (!value.trim()) {
-      setMapsUrlStatus('')
+    const seq = ++mapsUrlSeqRef.current
+    const trimmed = value.trim()
+
+    if (!trimmed) {
+      setResolvingMapsUrl(false)
+      setMapsUrlStatus({ type: '', text: '' })
       return
     }
 
-    const coords = parseGoogleMapsUrl(value)
-    if (coords) {
-      setNewLocationLat(Number(coords.lat).toFixed(6))
-      setNewLocationLng(Number(coords.lng).toFixed(6))
-      setMapsUrlStatus(`ดึงพิกัดสำเร็จ: ${Number(coords.lat).toFixed(6)}, ${Number(coords.lng).toFixed(6)}`)
-    } else if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(value)) {
-      setMapsUrlStatus(
-        'ลิงก์แบบย่อยังไม่มีพิกัดใน URL กรุณาเปิดลิงก์ในเบราว์เซอร์แล้วคัดลอก URL เต็ม (ที่มี @lat,lng)',
-      )
-    } else {
-      setMapsUrlStatus('ไม่พบพิกัดใน URL นี้ (รองรับรูปแบบ @lat,lng, ?q=lat,lng หรือ !3dlat!4dlng)')
+    // Try direct coordinate extraction first
+    const directCoords = parseGoogleMapsUrl(trimmed)
+    if (directCoords) {
+      const latFormatted = Number(directCoords.lat).toFixed(6)
+      const lngFormatted = Number(directCoords.lng).toFixed(6)
+      setNewLocationLat(latFormatted)
+      setNewLocationLng(lngFormatted)
+      setResolvingMapsUrl(false)
+      setMapsUrlStatus({
+        type: 'success',
+        text: `ดึงพิกัดสำเร็จ: ${latFormatted}, ${lngFormatted}`,
+      })
+      return
     }
+
+    // If it's a short Google Maps URL, expand it first
+    if (isShortGoogleMapsUrl(trimmed)) {
+      setResolvingMapsUrl(true)
+      setMapsUrlStatus({ type: 'loading', text: 'กำลังดึงพิกัดจากลิงก์สั้น...' })
+
+      try {
+        const { resolvedUrl, htmlContent } = await expandGoogleMapsUrl(trimmed)
+        if (mapsUrlSeqRef.current !== seq) return
+
+        const coords =
+          parseGoogleMapsUrl(resolvedUrl) || parseGoogleMapsUrl(htmlContent)
+
+        if (coords) {
+          const latFormatted = Number(coords.lat).toFixed(6)
+          const lngFormatted = Number(coords.lng).toFixed(6)
+          setNewLocationLat(latFormatted)
+          setNewLocationLng(lngFormatted)
+          setMapsUrlStatus({
+            type: 'success',
+            text: `ดึงพิกัดจากลิงก์สั้นสำเร็จ: ${latFormatted}, ${lngFormatted}`,
+          })
+        } else {
+          setMapsUrlStatus({
+            type: 'error',
+            text: 'ขยายลิงก์สั้นได้แล้ว แต่ไม่พบพิกัดใน URL ปลายทาง กรุณาเปิดลิงก์ใน Google Maps แล้วคัดลอก URL เต็มหรือใช้ช่องค้นหาชื่อสถานที่แทน',
+          })
+        }
+      } catch (err) {
+        if (mapsUrlSeqRef.current !== seq) return
+        setMapsUrlStatus({
+          type: 'error',
+          text:
+            err.message ||
+            'ไม่สามารถดึงพิกัดจากลิงก์สั้นได้ กรุณาเปิดลิงก์ในเบราว์เซอร์แล้วคัดลอก URL เต็มที่มี @lat,lng',
+        })
+      } finally {
+        if (mapsUrlSeqRef.current === seq) {
+          setResolvingMapsUrl(false)
+        }
+      }
+      return
+    }
+
+    setResolvingMapsUrl(false)
+    setMapsUrlStatus({
+      type: 'error',
+      text: 'ไม่พบพิกัดใน URL นี้ (รองรับลิงก์สั้น maps.app.goo.gl, goo.gl/maps หรือ URL เต็มที่มี @lat,lng, ?q=lat,lng, !3dlat!4dlng, /search/lat,lng)',
+    })
   }
 
   async function handleCreateLocation(e) {
@@ -784,7 +882,8 @@ export default function App() {
       setPlaceQuery('')
       setPlaceResults([])
       setMapsUrlInput('')
-      setMapsUrlStatus('')
+      setMapsUrlStatus({ type: '', text: '' })
+      setResolvingMapsUrl(false)
       setLocationFeedback({
         type: 'success',
         text: `บันทึกสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
@@ -1932,23 +2031,27 @@ export default function App() {
                     type="text"
                     value={mapsUrlInput}
                     onChange={(e) => handleGoogleMapsUrlChange(e.target.value)}
-                    placeholder="วาง URL เช่น https://www.google.com/maps/place/.../@13.6580,100.7210,17z"
+                    placeholder="วางลิงก์สั้น maps.app.goo.gl/... หรือ URL เต็มของ Google Maps"
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                   />
-                  {mapsUrlStatus ? (
+                  {resolvingMapsUrl ? (
+                    <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>กำลังดึงพิกัดจากลิงก์สั้น...</span>
+                    </p>
+                  ) : mapsUrlStatus.text ? (
                     <p
                       className={`mt-2 text-xs font-medium ${
-                        mapsUrlStatus.startsWith('ดึงพิกัดสำเร็จ')
+                        mapsUrlStatus.type === 'success'
                           ? 'text-emerald-700'
-                          : 'text-amber-700'
+                          : 'text-red-600'
                       }`}
                     >
-                      {mapsUrlStatus}
+                      {mapsUrlStatus.text}
                     </p>
                   ) : (
                     <p className="mt-2 text-[11px] text-slate-500">
-                      รองรับ URL ที่มี <code>@lat,lng</code>, <code>?q=lat,lng</code> หรือ{' '}
-                      <code>!3dlat!4dlng</code>
+                      รองรับทั้งลิงก์สั้น (<code>maps.app.goo.gl</code>, <code>goo.gl/maps</code>) และ URL เต็ม (<code>@lat,lng</code>, <code>?q=lat,lng</code>, <code>!3dlat!4dlng</code>, <code>/search/lat,lng</code>)
                     </p>
                   )}
                 </div>
