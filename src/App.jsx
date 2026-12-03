@@ -184,6 +184,39 @@ async function fetchOsrmRoadDistanceKm(originLoc, destLoc) {
   return (data.routes[0].distance / 1000).toFixed(1)
 }
 
+async function fetchOsrmDistancesFromOrigin(originLoc, targetLocs) {
+  const validTargets = targetLocs.filter(hasValidCoordinates)
+  const distanceMap = {}
+  if (!hasValidCoordinates(originLoc) || validTargets.length === 0) {
+    return distanceMap
+  }
+
+  const allPoints = [originLoc, ...validTargets]
+  const coords = allPoints
+    .map((loc) => `${Number(loc.lng)},${Number(loc.lat)}`)
+    .join(';')
+
+  const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance`
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`OSRM Table HTTP ${response.status}`)
+  }
+  const data = await response.json()
+  if (data.code !== 'Ok' || !Array.isArray(data.distances?.[0])) {
+    throw new Error('ไม่สามารถคำนวณระยะทางจาก OSRM Table API ได้')
+  }
+
+  const rowDistances = data.distances[0]
+  validTargets.forEach((loc, idx) => {
+    const meters = rowDistances[idx + 1]
+    if (meters !== null && meters !== undefined && Number.isFinite(Number(meters))) {
+      distanceMap[loc.id] = Number((Number(meters) / 1000).toFixed(1))
+    }
+  })
+
+  return distanceMap
+}
+
 const DEPARTMENT_SUGGESTIONS = [
   'บัญชีและการเงิน',
   'ฝ่ายขาย',
@@ -221,6 +254,8 @@ export default function App() {
   // Locations state (Coordinate-based)
   const [locations, setLocations] = useState([])
   const [loadingLocations, setLoadingLocations] = useState(true)
+  const [tppDistances, setTppDistances] = useState({})
+  const [loadingTppDistances, setLoadingTppDistances] = useState(false)
   const [newLocationName, setNewLocationName] = useState('')
   const [newLocationLat, setNewLocationLat] = useState('')
   const [newLocationLng, setNewLocationLng] = useState('')
@@ -305,6 +340,81 @@ export default function App() {
   useEffect(() => {
     fetchLocations()
   }, [fetchLocations])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadDistancesFromTpp() {
+      const tppLoc = findLocationByName('TPP', locations)
+      if (!tppLoc || !hasValidCoordinates(tppLoc)) {
+        setTppDistances({})
+        setLoadingTppDistances(false)
+        return
+      }
+
+      const otherLocs = locations.filter((loc) => loc.id !== tppLoc.id)
+      if (otherLocs.length === 0) {
+        setTppDistances({ [tppLoc.id]: 0 })
+        setLoadingTppDistances(false)
+        return
+      }
+
+      setLoadingTppDistances(true)
+      try {
+        const distances = await fetchOsrmDistancesFromOrigin(tppLoc, otherLocs)
+        if (!cancelled) {
+          setTppDistances({ ...distances, [tppLoc.id]: 0 })
+        }
+      } catch {
+        if (!cancelled) {
+          setTppDistances({ [tppLoc.id]: 0 })
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingTppDistances(false)
+        }
+      }
+    }
+
+    loadDistancesFromTpp()
+
+    return () => {
+      cancelled = true
+    }
+  }, [locations])
+
+  const sortedLocations = useMemo(() => {
+    const tppLoc = findLocationByName('TPP', locations)
+    const enriched = locations.map((loc) => {
+      const isTpp = Boolean(tppLoc && loc.id === tppLoc.id)
+      const distanceFromTpp = isTpp
+        ? 0
+        : tppDistances[loc.id] !== undefined
+          ? tppDistances[loc.id]
+          : null
+      return { ...loc, isTpp, distanceFromTpp }
+    })
+
+    return enriched.sort((a, b) => {
+      if (a.isTpp && !b.isTpp) return -1
+      if (!a.isTpp && b.isTpp) return 1
+
+      const aHasDist = a.distanceFromTpp !== null
+      const bHasDist = b.distanceFromTpp !== null
+
+      if (aHasDist && bHasDist) {
+        if (a.distanceFromTpp !== b.distanceFromTpp) {
+          return a.distanceFromTpp - b.distanceFromTpp
+        }
+      } else if (aHasDist) {
+        return -1
+      } else if (bHasDist) {
+        return 1
+      }
+
+      return (a.name || '').localeCompare(b.name || '', 'th')
+    })
+  }, [locations, tppDistances])
 
   const summaryStats = useMemo(() => {
     let totalStops = 0
@@ -936,10 +1046,14 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Shared datalists for origin/destination & department suggestions */}
       <datalist id="locations-list">
-        {locations.map((loc) => (
+        {sortedLocations.map((loc) => (
           <option key={loc.id} value={loc.name}>
             {hasValidCoordinates(loc)
-              ? `${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)}`
+              ? `${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)}${
+                  loc.distanceFromTpp !== null
+                    ? ` (${loc.distanceFromTpp.toFixed(1)} km จาก TPP)`
+                    : ''
+                }`
               : loc.name}
           </option>
         ))}
@@ -2130,11 +2244,17 @@ export default function App() {
 
             {/* Locations List */}
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-5 py-3">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
                   <MapPin className="h-4 w-4 text-blue-600" />
-                  <span>รายการสถานที่ทั้งหมด ({locations.length} แห่ง)</span>
+                  <span>รายการสถานที่ทั้งหมด ({sortedLocations.length} แห่ง)</span>
                 </h3>
+                {loadingTppDistances && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    กำลังคำนวณระยะทางจาก TPP...
+                  </span>
+                )}
               </div>
 
               {loadingLocations ? (
@@ -2142,7 +2262,7 @@ export default function App() {
                   <Loader2 className="mb-2 h-6 w-6 animate-spin text-blue-600" />
                   <p className="text-sm font-medium">กำลังโหลดรายชื่อสถานที่...</p>
                 </div>
-              ) : locations.length === 0 ? (
+              ) : sortedLocations.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-500">
                   ยังไม่มีข้อมูลสถานที่ในตาราง locations
                 </div>
@@ -2151,20 +2271,37 @@ export default function App() {
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-600">
-                        <th className="w-14 px-5 py-3 text-center">#</th>
+                        <th className="w-16 px-5 py-3 text-center">#</th>
                         <th className="px-5 py-3">ชื่อสถานที่</th>
                         <th className="px-5 py-3">พิกัด (Lat, Lng)</th>
+                        <th className="px-5 py-3 text-right">ระยะห่างจาก TPP</th>
                         <th className="w-28 px-5 py-3 text-center">จัดการ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {locations.map((loc, idx) => {
+                      {sortedLocations.map((loc, idx) => {
                         const isDeleting = deletingLocationId === loc.id
                         const validCoords = hasValidCoordinates(loc)
+                        const hasTppBase = sortedLocations.some((item) => item.isTpp)
+                        const displayOrder = loc.isTpp
+                          ? 'ฐาน'
+                          : hasTppBase
+                            ? idx
+                            : idx + 1
+
                         return (
-                          <tr key={loc.id} className="hover:bg-slate-50">
+                          <tr
+                            key={loc.id}
+                            className={loc.isTpp ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}
+                          >
                             <td className="px-5 py-3 text-center text-xs font-semibold text-slate-400">
-                              {idx + 1}
+                              {loc.isTpp ? (
+                                <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                                  {displayOrder}
+                                </span>
+                              ) : (
+                                displayOrder
+                              )}
                             </td>
                             <td className="px-5 py-3 font-semibold text-slate-900">
                               {loc.name}
@@ -2184,6 +2321,21 @@ export default function App() {
                                 </a>
                               ) : (
                                 <span className="text-slate-400">ไม่มีพิกัด</span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3 text-right text-xs font-semibold tabular-nums">
+                              {loc.isTpp ? (
+                                <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                                  0.0 km (จุดเริ่มต้น)
+                                </span>
+                              ) : loadingTppDistances ? (
+                                <span className="text-slate-400">กำลังคำนวณ...</span>
+                              ) : loc.distanceFromTpp !== null ? (
+                                <span className="text-slate-800">
+                                  {loc.distanceFromTpp.toFixed(1)} km
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">-</span>
                               )}
                             </td>
                             <td className="px-5 py-3 text-center">
