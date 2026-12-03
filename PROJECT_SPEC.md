@@ -62,11 +62,11 @@
 | `lng` | `NUMERIC` / `DOUBLE PRECISION` | พิกัดลองจิจูด (Longitude) |
 | `created_at` | `TIMESTAMPTZ` | เวลาที่สร้างข้อมูล |
 
-### ตารางที่ 4: `app_settings` (การตั้งค่าระบบและความปลอดภัย - Phase 3)
+### ตารางที่ 4: `app_settings` (การตั้งค่าระบบและความปลอดภัย - Phase 3 & 4)
 | Column | Type | Description |
 | :--- | :--- | :--- |
-| `key` | `TEXT` (PK) | ชื่อคีย์ตั้งค่า (`staff_pin`, `admin_pin`, `require_pod_photo`, `telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) |
-| `value` | `TEXT` | ค่าตั้งค่า (เช่น `'1111'`, `'9999'`, `'true'`, `'false'`) |
+| `key` | `TEXT` (PK) | ชื่อคีย์ตั้งค่า (`staff_pin`, `admin_pin`, `require_pod_photo`, `telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`, `fuel_rate_per_km`, `messenger_list`) |
+| `value` | `TEXT` | ค่าตั้งค่า (เช่น `'1111'`, `'9999'`, `'2.50'`, `'["แมสเซ็นเจอร์ 1", "แมสเซ็นเจอร์ 2"]'`) |
 | `updated_at` | `TIMESTAMPTZ` | เวลาที่แก้ไขล่าสุด |
 
 ---
@@ -89,15 +89,14 @@
   - มีปุ่มแก้ไข (ดินสอ) และลบ (ถังขยะ) รายจุดแวะ พร้อมเรียง `stop_order` ใหม่ให้อัตโนมัติ (หรือลบรอบวิ่งเมื่อลบจุดสุดท้าย)
   - มีปุ่ม "+ แทรกจุดแวะ" สำหรับแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที พร้อมคำนวณระยะทางผ่าน OSRM อัตโนมัติ
 
-### แท็บที่ 2: ตารางรายงานประจำวัน (Daily Report Table - Staff/Admin)
-- แสดงข้อมูลในรูปแบบตารางเหมือนแบบฟอร์มเดิมของบริษัท (วันที่ `DD/MM/YYYY` ค.ศ. และเวลา 24 ชม. `HH:mm`):
-  `วันที่ | เวลาออก | แผนกผู้ขอใช้บริการ | รายละเอียดงาน | สถานที่ (ต้นทาง ---> ปลายทาง) | ระยะทาง (km) | กำหนดเสร็จ | สถานะ/เวลาจริง`
-- แสดงวันที่และเวลาออกเฉพาะแถวแรกของแต่ละรอบวิ่งเพื่อความสะอาดตา พร้อมปุ่มดูรูปภาพหลักฐาน (Lightbox) สำหรับงานที่มี `photo_url`
-- มีปุ่มแก้ไข/ลบรอบ และคอลัมน์ "จัดการจุดแวะ" (สำหรับ Staff/Admin เท่านั้น และซ่อนตอนสั่งพิมพ์ `no-print`)
-- มีปุ่ม **พิมพ์ตาราง (`window.print()`)** พร้อมซ่อน Header/ปุ่มควบคุมตอนสั่งพิมพ์ (`no-print`)
+### แท็บที่ 2: ตารางรายงานประจำวัน / สรุปรายเดือน (Daily & Monthly Report - Staff/Admin)
+- รองรับการกรองข้อมูล 3 รูปแบบ: **รายวัน (`DD/MM/YYYY`)**, **ช่วงวันที่ (`DD/MM/YYYY - DD/MM/YYYY`)**, และ **รายเดือน (`MM/YYYY`)**
+- กรองเพิ่มเติมตาม **พนักงานส่งเอกสาร** และ **แผนกผู้ใช้บริการ** ได้
+- แสดงตารางสรุปแยกตามพนักงาน (By Messenger) และแยกตามแผนก (By Department) พร้อมคำนวณ **ค่าน้ำมันประมาณการ (`฿XX.XX`)** ตามอัตรา `fuel_rate_per_km` ทั้งในส่วนหัวและท้ายตาราง
+- มีปุ่ม **Export Excel (.csv)** (UTF-8 with BOM เปิดภาษาไทยใน Microsoft Excel ได้ทันที) และปุ่ม **พิมพ์ตาราง (`window.print()`)** พร้อมซ่อนปุ่มควบคุมตอนสั่งพิมพ์ (`no-print`)
 
 ### แท็บที่ 3: เพิ่มรอบวิ่ง (Create Trip Form - Staff/Admin)
-- กรอกข้อมูลรอบวิ่ง: เวลาออก, ชื่อพนักงานวิ่งงาน
+- กรอกข้อมูลรอบวิ่ง: วันที่, เวลาออก (`24H`), และเลือกชื่อพนักงานจากรายชื่อมาตรฐาน (`messenger_list`) หรือพิมพ์ชื่อเองได้
 - เพิ่ม/ลบรายการจุดแวะ (Multi-stop) ได้ไม่จำกัด
 - **Auto-chain Route:** เมื่อกรอก `จุดหมายปลายทาง` ของจุดที่ 1 ระบบจะดึงค่านั้นไปใส่เป็น `จุดเริ่มต้น` ของจุดที่ 2 ให้อัตโนมัติ เพื่อลดการพิมพ์ซ้ำ
 - **OSRM Auto Road Distance:** ช่องจุดเริ่มต้นและจุดหมายปลายทางแสดงรายการจากตาราง `locations` (พิมพ์เพิ่มเองได้) เมื่อทั้งสองฝั่งมีพิกัด `lat`/`lng` ระบบจะเรียก OSRM Public Routing API (`router.project-osrm.org`) เพื่อคำนวณระยะทางวิ่งบนถนนจริงเป็นกิโลเมตร (ทศนิยม 1 ตำแหน่ง) ใส่ใน `distance_km` ให้อัตโนมัติ (แก้ไขเองได้)
@@ -109,10 +108,12 @@
   1. **ค้นหาชื่อสถานที่** ผ่าน OpenStreetMap Nominatim API (`nominatim.openstreetmap.org`, `countrycodes=th`)
   2. **วางลิงก์ Google Maps** รองรับทั้งลิงก์สั้น (`maps.app.goo.gl`, `goo.gl/maps` ผ่าน `unshorten.me` / `allorigins`) และ URL เต็ม (`@lat,lng`, `?q=lat,lng`, `!3dlat!4dlng`, `/search/lat,lng`)
 
-### แท็บที่ 5: ตั้งค่าระบบ (Admin Settings - Phase 3)
+### แท็บที่ 5: ตั้งค่าระบบ (Admin Settings - Phase 3 & 4)
 - จัดการ `staff_pin` และ `admin_pin` (ตัวเลข 4 หลัก)
 - เปิด/ปิดกฎบังคับถ่ายรูปหลักฐาน (`require_pod_photo`)
 - ตั้งค่า Telegram Bot (`telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) พร้อมปุ่มทดสอบส่งข้อความ และส่งแจ้งเตือนอัตโนมัติเมื่อเปิดรอบวิ่งใหม่ แทรกจุดแวะ หรือส่งงานสำเร็จ/จบรอบ
+- **รายชื่อพนักงานส่งเอกสาร (Master Messengers):** เพิ่ม/ลบรายชื่อพนักงานมาตรฐานใน `app_settings.messenger_list`
+- **อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate):** กำหนดอัตรา `fuel_rate_per_km` (บาท/กม.) สำหรับคำนวณค่าน้ำมันประมาณการในรายงาน
 - **จัดการพื้นที่เก็บรูป (Storage Cleanup):** ปุ่มลบรูปหลักฐาน POD ที่เสร็จสิ้นเกิน 90 วันออกจาก bucket `pod-images` และล้าง `photo_url` ใน `trip_stops`
 
 ---
@@ -133,7 +134,9 @@
 - [x] **Edit / Delete Trip & Stops:** แก้ไข/ลบรอบวิ่ง (`EditTripModal` พร้อมสลับลำดับจุดแวะ, เปลี่ยนสถานะ, อัปเดต OSRM), แก้ไข/ลบรายจุดแวะ (`EditStopModal` พร้อมเรียง `stop_order` ใหม่), และ `+ แทรกจุดแวะ` สำหรับ Staff และ Admin (ซ่อนตอนพิมพ์)
 - [x] **Role-Based Home Portal & PIN Lock:** หน้าแรกแยกโหมด Messenger / Staff / Admin พร้อมแป้นพิมพ์ PIN 4 หลัก (`app_settings`) และ `sessionStorage`
 - [x] **Telegram Bot Notifications & Admin Settings:** หน้าตั้งค่าระบบสำหรับ Admin และแจ้งเตือนเข้ากลุ่ม Telegram เมื่อเปิดรอบ แทรกงาน หรือส่งงานสำเร็จ/จบรอบ
-- [ ] **Export Excel (.xlsx / .csv):** ส่งออกรายงานประจำวันหรือรายเดือนเพื่อใช้เบิกค่าน้ำมัน
+- [x] **Export Excel (.csv) & Monthly/Range Reporting (Phase 4):** รายงานรายวัน/ช่วงวันที่/รายเดือน สรุปแยกตามพนักงานและแผนก คำนวณค่าน้ำมันประมาณการ และ Export `.csv` (UTF-8 BOM)
+- [x] **Master Messengers & Fuel Rate (Phase 4):** จัดการรายชื่อพนักงานส่งเอกสารและอัตราค่าน้ำมันใน Admin Settings พร้อม Dropdown เลือกพนักงานในฟอร์มเพิ่ม/แก้ไขรอบวิ่ง
+- [x] **Supabase Keep-Alive Cron (Phase 4):** GitHub Actions Workflow (`.github/workflows/keep-alive.yml`) ping Supabase ทุกวันเวลา 07:00 น. (UTC+7) ป้องกันโปรเจกต์ Free Tier ถูก Pause
 
 ---
 
@@ -142,18 +145,21 @@
 tpp-messenger/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml              # Auto Deploy ขึ้น GitHub Pages
+│       ├── deploy.yml              # Auto Deploy ขึ้น GitHub Pages
+│       └── keep-alive.yml          # Cron Ping Supabase รายวัน (07:00 น. BKK)
 ├── src/
 │   ├── components/
-│   │   ├── AdminSettingsTab.jsx    # หน้าตั้งค่าระบบ, Telegram และ Storage Cleanup (Admin)
+│   │   ├── AdminSettingsTab.jsx    # หน้าตั้งค่าระบบ, Telegram, Messengers, Fuel, Cleanup (Admin)
 │   │   ├── DatePickerField.jsx     # ช่องเลือกวันที่แสดงผล DD/MM/YYYY (ค.ศ.)
 │   │   ├── EditStopModal.jsx       # Modal แก้ไขข้อมูลจุดแวะรายจุด (Staff/Admin)
 │   │   ├── EditTripModal.jsx       # Modal แก้ไขรอบวิ่งและสลับ/เพิ่ม/ลบจุดแวะ (Staff/Admin)
 │   │   ├── HomePortal.jsx          # หน้าแรกเลือกบทบาท (Role Portal)
 │   │   ├── LocationsTab.jsx        # หน้าจัดการสถานที่และพิกัด (Staff/Admin)
+│   │   ├── MessengerSelectField.jsx# Dropdown เลือกรายชื่อพนักงานส่งเอกสาร
 │   │   ├── PhotoLightboxModal.jsx  # Modal แสดงรูปหลักฐานขนาดใหญ่
 │   │   ├── PinKeypadModal.jsx      # แป้นพิมพ์รหัส PIN 4 หลัก
 │   │   ├── PodUploadModal.jsx      # หน้าต่างถ่าย/บีบอัด/อัปโหลดรูป POD
+│   │   ├── ReportTab.jsx           # รายงานรายวัน/ช่วงวันที่/รายเดือน, ค่าน้ำมัน, Export CSV
 │   │   └── TimePicker24H.jsx       # ตัวเลือกเวลา 24 ชั่วโมง HH:mm
 │   ├── utils/
 │   │   ├── dateTime.js             # ยูทิลิตี้จัดรูปแบบ DD/MM/YYYY และ HH:mm

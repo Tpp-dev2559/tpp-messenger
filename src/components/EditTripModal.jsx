@@ -13,6 +13,7 @@ import {
 import { supabase } from '../supabaseClient'
 import DatePickerField from './DatePickerField'
 import TimePicker24H from './TimePicker24H'
+import MessengerSelectField from './MessengerSelectField'
 import { formatTime24H } from '../utils/dateTime'
 import {
   fetchOsrmRoadDistanceKm,
@@ -29,6 +30,7 @@ function makeLocalKey() {
 export default function EditTripModal({
   trip,
   locations,
+  messengerList = [],
   isAdmin = false,
   onSaved,
   onClose,
@@ -398,12 +400,11 @@ export default function EditTripModal({
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   ชื่อพนักงานส่งเอกสาร *
                 </label>
-                <input
-                  type="text"
+                <MessengerSelectField
                   required
                   value={messengerName}
-                  onChange={(e) => setMessengerName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                  onChange={setMessengerName}
+                  messengerList={messengerList}
                 />
               </div>
             </div>

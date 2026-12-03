@@ -12,7 +12,6 @@ import {
   Navigation,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   Route,
   Settings,
@@ -34,6 +33,8 @@ import DatePickerField from './components/DatePickerField'
 import TimePicker24H from './components/TimePicker24H'
 import EditTripModal from './components/EditTripModal'
 import EditStopModal from './components/EditStopModal'
+import ReportTab from './components/ReportTab'
+import MessengerSelectField from './components/MessengerSelectField'
 import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
@@ -42,6 +43,8 @@ import {
   fetchOsrmRoadDistanceKm,
   findLocationByName,
   hasValidCoordinates,
+  parseFuelRate,
+  parseMessengerList,
   ROLE_META,
   sendTelegramNotification,
   STATUS_BADGES,
@@ -82,6 +85,7 @@ export default function App() {
   const [deletingStopId, setDeletingStopId] = useState(null)
   const [editingTrip, setEditingTrip] = useState(null)
   const [editingStopTarget, setEditingStopTarget] = useState(null)
+  const [reportRefreshSignal, setReportRefreshSignal] = useState(0)
 
   // POD modal & Lightbox preview state
   const [podTarget, setPodTarget] = useState(null)
@@ -324,6 +328,15 @@ export default function App() {
     }
   }
 
+  const messengerList = useMemo(
+    () => parseMessengerList(appSettings.messenger_list),
+    [appSettings.messenger_list],
+  )
+  const fuelRate = useMemo(
+    () => parseFuelRate(appSettings.fuel_rate_per_km),
+    [appSettings.fuel_rate_per_km],
+  )
+
   const canManageTrips = userRole === 'staff' || userRole === 'admin'
   const isAdmin = userRole === 'admin'
 
@@ -519,6 +532,7 @@ export default function App() {
       if (insertStopTripId === trip.id) {
         setInsertStopTripId(null)
       }
+      setReportRefreshSignal((n) => n + 1)
     } catch (err) {
       setErrorMessage(err.message || 'ไม่สามารถลบรอบวิ่งได้')
     } finally {
@@ -557,6 +571,7 @@ export default function App() {
 
         setTrips((prev) => prev.filter((t) => t.id !== trip.id))
         if (insertStopTripId === trip.id) setInsertStopTripId(null)
+        setReportRefreshSignal((n) => n + 1)
         return
       }
 
@@ -627,6 +642,7 @@ export default function App() {
             : t,
         ),
       )
+      setReportRefreshSignal((n) => n + 1)
     } catch (err) {
       setErrorMessage(err.message || 'ไม่สามารถลบจุดแวะได้')
     } finally {
@@ -636,6 +652,7 @@ export default function App() {
 
   async function handleTripEdited(newTripDate) {
     setEditingTrip(null)
+    setReportRefreshSignal((n) => n + 1)
     if (newTripDate === selectedDate) {
       await fetchTrips(selectedDate)
     } else {
@@ -645,6 +662,7 @@ export default function App() {
 
   function handleStopEdited(tripId, updatedStops, nextTripStatus) {
     setEditingStopTarget(null)
+    setReportRefreshSignal((n) => n + 1)
     setTrips((prev) =>
       prev.map((t) => {
         if (t.id !== tripId) return t
@@ -1073,7 +1091,7 @@ export default function App() {
                 }`}
               >
                 <Table2 className="h-4 w-4 shrink-0" />
-                <span className="truncate">ตารางรายงานประจำวัน</span>
+                <span className="truncate">ตารางรายงานประจำวัน / สรุปรายเดือน</span>
               </button>
 
               <button
@@ -1109,8 +1127,8 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 print-container">
-        {/* Shared Date Filter & Summary Bar */}
-        {(showOperationsView || activeTab === 'report') && (
+        {/* Shared Date Filter & Summary Bar for Operations/Messenger View */}
+        {showOperationsView && (
           <section className="no-print mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="flex flex-wrap items-center gap-3">
@@ -1624,296 +1642,24 @@ export default function App() {
           </section>
         )}
 
-        {/* VIEW 2: Daily Report Table (Staff/Admin) */}
+        {/* VIEW 2: Daily / Monthly Report Table (Staff/Admin) */}
         {canManageTrips && activeTab === 'report' && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 print-container">
-            <div className="mb-4 flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  แบบรายงานการปฏิบัติงานและระยะทางพนักงานส่งเอกสาร (TPP Messenger)
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-600">
-                  ประจำวันที่ {formatDateDDMMYYYY(selectedDate)} | จำนวน {summaryStats.totalTrips} รอบวิ่ง (
-                  {summaryStats.totalStops} จุดแวะ) | ระยะทางรวม{' '}
-                  <span className="font-semibold text-slate-900">
-                    {summaryStats.totalDistance.toFixed(1)} กม.
-                  </span>
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="no-print inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
-              >
-                <Printer className="h-4 w-4" />
-                <span>พิมพ์ตารางรายงาน</span>
-              </button>
-            </div>
-
-            {loading ? (
-              <div className="flex flex-col items-center justify-center py-14 text-slate-500">
-                <Loader2 className="mb-2 h-7 w-7 animate-spin text-blue-600" />
-                <p className="text-sm font-medium">กำลังโหลดข้อมูลตารางรายงาน...</p>
-              </div>
-            ) : trips.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-500">
-                ไม่มีข้อมูลการวิ่งงานในวันที่ {formatDateDDMMYYYY(selectedDate)}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs sm:text-sm">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-800">
-                      <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
-                        วันที่
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
-                        เวลาออก
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
-                        แผนกผู้ขอใช้บริการ
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 font-bold">
-                        รายละเอียดงาน
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 font-bold">
-                        สถานที่
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 text-right font-bold whitespace-nowrap">
-                        ระยะทาง (km)
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
-                        กำหนดเสร็จ
-                      </th>
-                      <th className="border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
-                        สถานะ/เวลาจริง
-                      </th>
-                      {canManageTrips && (
-                        <th className="no-print border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
-                          จัดการจุดแวะ
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trips.map((trip) => {
-                      const stops = trip.trip_stops
-                      if (stops.length === 0) {
-                        return (
-                          <tr key={trip.id} className="hover:bg-slate-50">
-                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
-                              {formatDateDDMMYYYY(trip.trip_date)}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
-                              <div>{formatTime24H(trip.departure_time)}</div>
-                              <div className="text-[11px] text-slate-500">
-                                {trip.messenger_name}
-                              </div>
-                              {canManageTrips && (
-                                <div className="no-print mt-1.5 flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingTrip(trip)}
-                                    className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200"
-                                  >
-                                    <Pencil className="h-2.5 w-2.5" />
-                                    <span>แก้ไข</span>
-                                  </button>
-                                  {canDeleteTrip(trip) && (
-                                    <button
-                                      type="button"
-                                      disabled={deletingTripId === trip.id}
-                                      onClick={() => handleDeleteTrip(trip)}
-                                      className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
-                                    >
-                                      <Trash2 className="h-2.5 w-2.5" />
-                                      <span>ลบรอบ</span>
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </td>
-                            <td
-                              colSpan={canManageTrips ? 7 : 6}
-                              className="border border-slate-300 px-3 py-2 text-center text-slate-400"
-                            >
-                              ยังไม่มีรายการจุดแวะ
-                            </td>
-                          </tr>
-                        )
-                      }
-
-                      return stops.map((stop, stopIdx) => {
-                        const isDone = stop.status === 'completed'
-                        const completedTime = stop.completed_at
-                          ? formatTime24H(stop.completed_at)
-                          : null
-
-                        return (
-                          <tr key={stop.id} className="align-top hover:bg-slate-50/80">
-                            {stopIdx === 0 && (
-                              <>
-                                <td
-                                  rowSpan={stops.length}
-                                  className="border border-slate-300 bg-white px-3 py-2 font-medium whitespace-nowrap tabular-nums"
-                                >
-                                  {formatDateDDMMYYYY(trip.trip_date)}
-                                </td>
-                                <td
-                                  rowSpan={stops.length}
-                                  className="border border-slate-300 bg-white px-3 py-2 whitespace-nowrap tabular-nums"
-                                >
-                                  <div className="font-semibold text-slate-900">
-                                    {formatTime24H(trip.departure_time)}
-                                  </div>
-                                  <div className="mt-0.5 text-[11px] text-slate-500">
-                                    {trip.messenger_name}
-                                  </div>
-                                  {canManageTrips && (
-                                    <div className="no-print mt-1.5 flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingTrip(trip)}
-                                        title="แก้ไขรอบวิ่งนี้"
-                                        className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200"
-                                      >
-                                        <Pencil className="h-2.5 w-2.5" />
-                                        <span>แก้ไข</span>
-                                      </button>
-                                      {canDeleteTrip(trip) && (
-                                        <button
-                                          type="button"
-                                          disabled={deletingTripId === trip.id}
-                                          onClick={() => handleDeleteTrip(trip)}
-                                          title="ลบรอบวิ่งนี้"
-                                          className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
-                                        >
-                                          <Trash2 className="h-2.5 w-2.5" />
-                                          <span>ลบรอบ</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-                                </td>
-                              </>
-                            )}
-                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap">
-                              {stop.department}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2">
-                              <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                                #{stop.stop_order}
-                              </span>
-                              {stop.task_detail}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2">
-                              {stop.origin} → {stop.destination}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2 text-right font-medium tabular-nums">
-                              {Number(stop.distance_km).toFixed(1)}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap tabular-nums">
-                              {formatTime24H(stop.due_time)}
-                            </td>
-                            <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap">
-                              {isDone ? (
-                                <div className="inline-flex flex-col items-center gap-1">
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 tabular-nums">
-                                    เสร็จแล้ว{completedTime ? ` (${completedTime})` : ''}
-                                  </span>
-                                  {stop.photo_url && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewPhoto({
-                                          url: stop.photo_url,
-                                          title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
-                                          subtitle: `${formatDateDDMMYYYY(
-                                            trip.trip_date,
-                                          )}${completedTime ? ` ${completedTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
-                                        })
-                                      }
-                                      className="no-print inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
-                                    >
-                                      <img
-                                        src={stop.photo_url}
-                                        alt="POD"
-                                        className="h-4 w-4 rounded object-cover"
-                                      />
-                                      <Camera className="h-3 w-3" />
-                                      <span>หลักฐาน</span>
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                                  รอดำเนินการ
-                                </span>
-                              )}
-                            </td>
-                            {canManageTrips && (
-                              <td className="no-print border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setEditingStopTarget({ trip, stop })
-                                    }
-                                    title="แก้ไขจุดแวะนี้"
-                                    className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  {canDeleteStop(stop) && (
-                                    <button
-                                      type="button"
-                                      disabled={deletingStopId === stop.id}
-                                      onClick={() =>
-                                        handleDeleteSingleStop(trip, stop)
-                                      }
-                                      title="ลบจุดแวะนี้"
-                                      className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                                    >
-                                      {deletingStopId === stop.id ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                      ) : (
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      )}
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        )
-                      })
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-slate-100 font-bold text-slate-900">
-                      <td
-                        colSpan={5}
-                        className="border border-slate-300 px-3 py-2.5 text-right"
-                      >
-                        รวมระยะทางทั้งหมด ({summaryStats.totalTrips} รอบวิ่ง /{' '}
-                        {summaryStats.totalStops} จุดแวะ)
-                      </td>
-                      <td className="border border-slate-300 px-3 py-2.5 text-right tabular-nums">
-                        {summaryStats.totalDistance.toFixed(1)} km
-                      </td>
-                      <td colSpan={2} className="border border-slate-300 px-3 py-2.5 text-center">
-                        สำเร็จ {summaryStats.completedStops}/{summaryStats.totalStops} งาน
-                      </td>
-                      {canManageTrips && (
-                        <td className="no-print border border-slate-300 px-3 py-2.5" />
-                      )}
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-          </section>
+          <ReportTab
+            selectedDate={selectedDate}
+            fuelRate={fuelRate}
+            messengerList={messengerList}
+            canManageTrips={canManageTrips}
+            canDeleteTrip={canDeleteTrip}
+            canDeleteStop={canDeleteStop}
+            deletingTripId={deletingTripId}
+            deletingStopId={deletingStopId}
+            refreshSignal={reportRefreshSignal}
+            onEditTrip={(trip) => setEditingTrip(trip)}
+            onDeleteTrip={handleDeleteTrip}
+            onEditStop={(trip, stop) => setEditingStopTarget({ trip, stop })}
+            onDeleteStop={handleDeleteSingleStop}
+            onPreviewPhoto={(photo) => setPreviewPhoto(photo)}
+          />
         )}
 
         {/* VIEW 3: Add Trip Form (Staff/Admin) */}
@@ -1983,13 +1729,11 @@ export default function App() {
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     ชื่อพนักงานส่งเอกสาร *
                   </label>
-                  <input
-                    type="text"
+                  <MessengerSelectField
                     required
                     value={messengerName}
-                    onChange={(e) => setMessengerName(e.target.value)}
-                    placeholder="เช่น แมสเซ็นเจอร์ 1"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    onChange={setMessengerName}
+                    messengerList={messengerList}
                   />
                 </div>
               </div>
@@ -2257,6 +2001,7 @@ export default function App() {
       <EditTripModal
         trip={editingTrip}
         locations={locations}
+        messengerList={messengerList}
         isAdmin={isAdmin}
         onSaved={handleTripEdited}
         onClose={() => setEditingTrip(null)}

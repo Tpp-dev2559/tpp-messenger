@@ -1,3 +1,5 @@
+import { formatDateDDMMYYYY, formatTime24H } from './dateTime'
+
 export const DEFAULT_APP_SETTINGS = {
   staff_pin: '1111',
   admin_pin: '9999',
@@ -7,6 +9,38 @@ export const DEFAULT_APP_SETTINGS = {
   telegram_notify_new_trip: 'true',
   telegram_notify_stop_done: 'true',
   require_pod_photo: 'false',
+  fuel_rate_per_km: '2.50',
+  messenger_list: '["แมสเซ็นเจอร์ 1", "แมสเซ็นเจอร์ 2"]',
+}
+
+export function parseMessengerList(rawValue) {
+  const fallback = ['แมสเซ็นเจอร์ 1', 'แมสเซ็นเจอร์ 2']
+  if (!rawValue) return fallback
+  try {
+    const parsed = JSON.parse(rawValue)
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed
+        .map((item) => String(item || '').trim())
+        .filter(Boolean)
+      return cleaned.length > 0 ? cleaned : fallback
+    }
+  } catch {
+    // Fall back to default messenger list
+  }
+  return fallback
+}
+
+export function parseFuelRate(rawValue) {
+  const num = Number(rawValue)
+  return Number.isFinite(num) && num >= 0 ? num : 2.5
+}
+
+export function formatCurrencyTHB(amount) {
+  const num = Number(amount) || 0
+  return `฿${num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
 }
 
 export const DEPARTMENT_SUGGESTIONS = [
@@ -291,4 +325,100 @@ export async function sendTelegramNotification(settings, message) {
     console.warn('Telegram notification failed:', err)
     return false
   }
+}
+
+function escapeCsvCell(value) {
+  const str = String(value ?? '')
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`
+  }
+  return str
+}
+
+export function exportReportToCsv({ trips, fuelRate, fileName }) {
+  const headers = [
+    'วันที่',
+    'เวลาออก',
+    'พนักงานส่งเอกสาร',
+    'ลำดับจุด',
+    'แผนกผู้ขอใช้บริการ',
+    'รายละเอียดงาน',
+    'ต้นทาง',
+    'ปลายทาง',
+    'ระยะทาง (km)',
+    'ค่าน้ำมันประมาณการ (บาท)',
+    'กำหนดเสร็จ',
+    'สถานะ',
+    'เวลาเสร็จจริง',
+    'ลิงก์รูปหลักฐาน (POD)',
+  ]
+
+  const rows = [headers.map(escapeCsvCell).join(',')]
+  let totalStops = 0
+  let totalDistance = 0
+  let totalFuel = 0
+
+  for (const trip of trips) {
+    const stops = trip.trip_stops || []
+    if (stops.length === 0) continue
+
+    for (const stop of stops) {
+      const km = Number(stop.distance_km) || 0
+      const fuel = km * fuelRate
+      totalStops += 1
+      totalDistance += km
+      totalFuel += fuel
+
+      const row = [
+        formatDateDDMMYYYY(trip.trip_date),
+        formatTime24H(trip.departure_time),
+        trip.messenger_name || '-',
+        stop.stop_order ?? '',
+        stop.department || '',
+        stop.task_detail || '',
+        stop.origin || '',
+        stop.destination || '',
+        km.toFixed(1),
+        fuel.toFixed(2),
+        formatTime24H(stop.due_time),
+        stop.status === 'completed' ? 'เสร็จแล้ว' : 'รอดำเนินการ',
+        stop.completed_at ? formatTime24H(stop.completed_at) : '-',
+        stop.photo_url || '',
+      ]
+      rows.push(row.map(escapeCsvCell).join(','))
+    }
+  }
+
+  rows.push(
+    [
+      'รวมทั้งหมด',
+      '',
+      '',
+      `${totalStops} จุด`,
+      '',
+      '',
+      '',
+      '',
+      totalDistance.toFixed(1),
+      totalFuel.toFixed(2),
+      '',
+      '',
+      '',
+      '',
+    ]
+      .map(escapeCsvCell)
+      .join(','),
+  )
+
+  const csvContent = `\uFEFF${rows.join('\r\n')}`
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName || 'tpp-messenger-report.csv'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }

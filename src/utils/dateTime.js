@@ -10,6 +10,45 @@ export function getLocalTodayString() {
 }
 
 /**
+ * Returns current local year-month as YYYY-MM.
+ */
+export function getLocalCurrentMonthString() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  return `${year}-${month}`
+}
+
+/**
+ * Given YYYY-MM, returns { startDate: YYYY-MM-01, endDate: YYYY-MM-lastDay }.
+ */
+export function getMonthDateBounds(yearMonthStr) {
+  const [yStr, mStr] = String(yearMonthStr || getLocalCurrentMonthString()).split('-')
+  const year = Number(yStr)
+  const month = Number(mStr)
+  if (!year || !month) {
+    const today = getLocalTodayString()
+    return { startDate: today, endDate: today }
+  }
+  const lastDay = new Date(year, month, 0).getDate()
+  const mm = String(month).padStart(2, '0')
+  const dd = String(lastDay).padStart(2, '0')
+  return {
+    startDate: `${year}-${mm}-01`,
+    endDate: `${year}-${mm}-${dd}`,
+  }
+}
+
+/**
+ * Formats YYYY-MM as MM/YYYY (Gregorian).
+ */
+export function formatMonthMMYYYY(yearMonthStr) {
+  const [yStr, mStr] = String(yearMonthStr || '').split('-')
+  if (!yStr || !mStr) return String(yearMonthStr || '-')
+  return `${mStr.padStart(2, '0')}/${yStr}`
+}
+
+/**
  * Formats a YYYY-MM-DD string, Date object, or ISO timestamp strictly as DD/MM/YYYY (Gregorian).
  */
 export function formatDateDDMMYYYY(dateInput) {

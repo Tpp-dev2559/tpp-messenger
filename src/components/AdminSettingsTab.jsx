@@ -3,16 +3,23 @@ import {
   Bell,
   Camera,
   CheckCircle2,
+  Fuel,
   HardDrive,
   KeyRound,
   Loader2,
+  Plus,
   Save,
   Send,
   Settings,
   Trash2,
+  Users,
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { sendTelegramMessage } from '../utils/helpers'
+import {
+  parseFuelRate,
+  parseMessengerList,
+  sendTelegramMessage,
+} from '../utils/helpers'
 import { formatDateDDMMYYYY, formatTime24H } from '../utils/dateTime'
 
 function extractStoragePathFromUrl(photoUrl) {
@@ -68,6 +75,11 @@ export default function AdminSettingsTab({
   const [telegramFeedback, setTelegramFeedback] = useState({ type: '', text: '' })
   const [cleaningStorage, setCleaningStorage] = useState(false)
   const [cleanupFeedback, setCleanupFeedback] = useState({ type: '', text: '' })
+  const [newMessengerName, setNewMessengerName] = useState('')
+  const [savingMessengerList, setSavingMessengerList] = useState(false)
+  const [messengerFeedback, setMessengerFeedback] = useState({ type: '', text: '' })
+  const [savingFuelRate, setSavingFuelRate] = useState(false)
+  const [fuelFeedback, setFuelFeedback] = useState({ type: '', text: '' })
 
   useEffect(() => {
     setDraft(settings)
@@ -76,6 +88,117 @@ export default function AdminSettingsTab({
   function updateField(key, value) {
     setDraft((prev) => ({ ...prev, [key]: value }))
     setSaveFeedback({ type: '', text: '' })
+  }
+
+  const messengerList = parseMessengerList(draft.messenger_list)
+
+  async function persistSingleSetting(key, value) {
+    const nowIso = new Date().toISOString()
+    const { error } = await supabase
+      .from('app_settings')
+      .upsert([{ key, value: String(value), updated_at: nowIso }], {
+        onConflict: 'key',
+      })
+    if (error) throw error
+    const updated = { ...draft, [key]: String(value) }
+    setDraft(updated)
+    onSettingsUpdated(updated)
+  }
+
+  async function handleAddMessenger() {
+    const trimmed = newMessengerName.trim()
+    setMessengerFeedback({ type: '', text: '' })
+    if (!trimmed) return
+
+    if (messengerList.some((m) => m.toLowerCase() === trimmed.toLowerCase())) {
+      setMessengerFeedback({
+        type: 'error',
+        text: `มีชื่อ "${trimmed}" อยู่ในรายการแล้ว`,
+      })
+      return
+    }
+
+    setSavingMessengerList(true)
+    try {
+      const nextList = [...messengerList, trimmed]
+      await persistSingleSetting('messenger_list', JSON.stringify(nextList))
+      setNewMessengerName('')
+      setMessengerFeedback({
+        type: 'success',
+        text: `เพิ่ม "${trimmed}" เรียบร้อยแล้ว`,
+      })
+    } catch (err) {
+      setMessengerFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถบันทึกรายชื่อพนักงานได้',
+      })
+    } finally {
+      setSavingMessengerList(false)
+    }
+  }
+
+  async function handleDeleteMessenger(nameToRemove) {
+    setMessengerFeedback({ type: '', text: '' })
+    if (messengerList.length <= 1) {
+      setMessengerFeedback({
+        type: 'error',
+        text: 'ต้องมีรายชื่อพนักงานส่งเอกสารอย่างน้อย 1 คน',
+      })
+      return
+    }
+    if (!window.confirm(`ยืนยันลบ "${nameToRemove}" ออกจากรายชื่อพนักงานประจำใช่หรือไม่?`)) {
+      return
+    }
+
+    setSavingMessengerList(true)
+    try {
+      const nextList = messengerList.filter((name) => name !== nameToRemove)
+      await persistSingleSetting('messenger_list', JSON.stringify(nextList))
+      setMessengerFeedback({
+        type: 'success',
+        text: `ลบ "${nameToRemove}" ออกจากรายชื่อแล้ว`,
+      })
+    } catch (err) {
+      setMessengerFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถลบรายชื่อพนักงานได้',
+      })
+    } finally {
+      setSavingMessengerList(false)
+    }
+  }
+
+  async function handleSaveFuelRate() {
+    setFuelFeedback({ type: '', text: '' })
+    const numericRate = Number(draft.fuel_rate_per_km)
+    if (
+      draft.fuel_rate_per_km === '' ||
+      !Number.isFinite(numericRate) ||
+      numericRate < 0
+    ) {
+      setFuelFeedback({
+        type: 'error',
+        text: 'กรุณากรอกอัตราค่าน้ำมันเป็นตัวเลขที่มากกว่าหรือเท่ากับ 0',
+      })
+      return
+    }
+
+    setSavingFuelRate(true)
+    try {
+      const formatted = numericRate.toFixed(2)
+      await persistSingleSetting('fuel_rate_per_km', formatted)
+      setFuelFeedback({
+        type: 'success',
+        text: `บันทึกอัตราค่าน้ำมัน ${formatted} บาท/กม. เรียบร้อยแล้ว`,
+      })
+    } catch (err) {
+      setFuelFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถบันทึกอัตราค่าน้ำมันได้',
+      })
+    } finally {
+      setSavingFuelRate(false)
+    }
   }
 
   async function handleSaveSettings(e) {
@@ -474,13 +597,165 @@ export default function AdminSettingsTab({
         </div>
       </form>
 
-      {/* Section D: Storage Cleanup */}
+      {/* Section D: Master Messengers & Fuel Cost Rate */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Master Messengers Card */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Users className="h-5 w-5 text-blue-600" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                4. รายชื่อพนักงานส่งเอกสาร (Master Messengers)
+              </h3>
+              <p className="text-xs text-slate-500">
+                กำหนดรายชื่อพนักงานมาตรฐานสำหรับเลือกในฟอร์มเพิ่มและแก้ไขรอบวิ่ง
+              </p>
+            </div>
+          </div>
+
+          <div className="mb-3 flex gap-2">
+            <input
+              type="text"
+              value={newMessengerName}
+              onChange={(e) => setNewMessengerName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  handleAddMessenger()
+                }
+              }}
+              placeholder="เพิ่มชื่อพนักงาน เช่น แมสเซ็นเจอร์ 3"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={savingMessengerList || !newMessengerName.trim()}
+              onClick={handleAddMessenger}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-50"
+            >
+              {savingMessengerList ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
+              <span>เพิ่ม</span>
+            </button>
+          </div>
+
+          {messengerFeedback.text && (
+            <div
+              className={`mb-3 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                messengerFeedback.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              {messengerFeedback.text}
+            </div>
+          )}
+
+          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50">
+            {messengerList.map((name, idx) => (
+              <li
+                key={name}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
+              >
+                <div className="flex items-center gap-2 font-semibold text-slate-800">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-blue-700">
+                    {idx + 1}
+                  </span>
+                  <span>{name}</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingMessengerList}
+                  onClick={() => handleDeleteMessenger(name)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>ลบ</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Fuel Cost Rate Card */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Fuel className="h-5 w-5 text-emerald-600" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                5. อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate)
+              </h3>
+              <p className="text-xs text-slate-500">
+                ใช้คำนวณค่าน้ำมันประมาณการในหน้ารายงานประจำวันและสรุปรายเดือน
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                อัตราค่าน้ำมัน (บาท / กิโลเมตร) (`fuel_rate_per_km`)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={draft.fuel_rate_per_km ?? ''}
+                  onChange={(e) => {
+                    updateField('fuel_rate_per_km', e.target.value)
+                    setFuelFeedback({ type: '', text: '' })
+                  }}
+                  placeholder="2.50"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base font-bold tabular-nums focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingFuelRate}
+                  onClick={handleSaveFuelRate}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {savingFuelRate ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  <span>บันทึกอัตรา</span>
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                ตัวอย่าง: หากวิ่งระยะทาง 10.0 km ที่อัตรา {parseFuelRate(draft.fuel_rate_per_km).toFixed(2)} บาท/กม. ค่าน้ำมันประมาณการคือ{' '}
+                <span className="font-semibold text-slate-800">
+                  ฿{(10 * parseFuelRate(draft.fuel_rate_per_km)).toFixed(2)}
+                </span>
+              </p>
+            </div>
+
+            {fuelFeedback.text && (
+              <div
+                className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                  fuelFeedback.type === 'success'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-red-200 bg-red-50 text-red-700'
+                }`}
+              >
+                {fuelFeedback.text}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Section E: Storage Cleanup */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
           <HardDrive className="h-5 w-5 text-rose-600" />
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              4. จัดการพื้นที่เก็บรูป (Storage Cleanup)
+              6. จัดการพื้นที่เก็บรูป (Storage Cleanup)
             </h3>
             <p className="text-xs text-slate-500">
               ลบรูปภาพหลักฐานการส่งงาน (POD) ที่เสร็จสิ้นมานานกว่า 90 วันออกจาก bucket{' '}
