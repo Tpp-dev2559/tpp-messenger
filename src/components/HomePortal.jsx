@@ -1,4 +1,4 @@
-import { ClipboardList, Lock, ShieldCheck, Smartphone, Truck } from 'lucide-react'
+import { ClipboardList, Lock, ShieldCheck, Smartphone } from 'lucide-react'
 
 export default function HomePortal({ onSelectRole, loadingSettings }) {
   return (
@@ -6,9 +6,11 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
       <div className="w-full max-w-3xl">
         {/* Brand Hero */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-lg shadow-blue-600/25">
-            <Truck className="h-8 w-8" />
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}logo.png`}
+            alt="TPP Logo"
+            className="mx-auto mb-4 h-20 w-20 rounded-2xl object-contain shadow-sm"
+          />
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
             TPP Messenger Tracking
           </h1>
