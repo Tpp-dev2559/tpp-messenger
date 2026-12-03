@@ -52,6 +52,14 @@
 | `completed_at` | `TIMESTAMPTZ` | เวลาที่กดจบงานจริง (บันทึกอัตโนมัติ) |
 | `status` | `TEXT` | สถานะจุดแวะ (`pending`, `completed`) |
 
+### ตารางที่ 3: `locations` (ฐานข้อมูลสถานที่ประจำและระยะทางมาตรฐาน - Phase 2)
+| Column | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `UUID` (PK) | รหัสสถานที่ (Auto-generated) |
+| `name` | `TEXT` | ชื่อสถานที่ประจำ (เช่น `TPP`, `ธ.กรุงเทพ`) |
+| `default_km_from_tpp` | `NUMERIC(6,2)` | ระยะทางมาตรฐานจาก TPP (กิโลเมตร) |
+| `created_at` | `TIMESTAMPTZ` | เวลาที่สร้างข้อมูล |
+
 ---
 
 ## 5. ฟังก์ชันการทำงานและหน้าจอ (Features & UI/UX)
@@ -60,7 +68,8 @@
 ### แท็บที่ 1: หน้าจอมือถือ (Messenger View)
 - แสดงการ์ดแยกตามรอบวิ่ง เรียงตาม `departure_time` พร้อมแสดงชื่อพนักงานและ **ระยะทางรวมของรอบ (km)**
 - แสดงรายการจุดแวะเรียงตาม `stop_order` (ลำดับที่, แผนก, รายละเอียดงาน, เส้นทาง `ต้นทาง ➔ ปลายทาง`, ระยะทาง, กำหนดเสร็จ)
-- **ปุ่มกดส่งงาน / เสร็จแล้ว:** กดเพื่อสลับสถานะระหว่าง `pending` และ `completed` พร้อมบันทึกเวลาปัจจุบันลงใน `completed_at` อัตโนมัติ
+- **ปุ่มกดส่งงาน / เสร็จแล้ว:** กดเพื่ออัปเดตสถานะเป็น `completed` พร้อมบันทึกเวลาปัจจุบันลงใน `completed_at` อัตโนมัติ
+- **ลบรอบวิ่ง & แทรกจุดแวะ (Phase 2):** มีปุ่ม "ลบรอบวิ่ง" (พร้อม Confirm ก่อนลบ) ที่หัวการ์ด และปุ่ม "+ แทรกจุดแวะ" สำหรับแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที
 
 ### แท็บที่ 2: ตารางรายงานประจำวัน (Daily Report Table)
 - แสดงข้อมูลในรูปแบบตารางเหมือนแบบฟอร์มเดิมของบริษัท:
@@ -72,23 +81,27 @@
 - กรอกข้อมูลรอบวิ่ง: เวลาออก, ชื่อพนักงานวิ่งงาน
 - เพิ่ม/ลบรายการจุดแวะ (Multi-stop) ได้ไม่จำกัด
 - **Auto-chain Route:** เมื่อกรอก `จุดหมายปลายทาง` ของจุดที่ 1 ระบบจะดึงค่านั้นไปใส่เป็น `จุดเริ่มต้น` ของจุดที่ 2 ให้อัตโนมัติ เพื่อลดการพิมพ์ซ้ำ
+- **Master Locations Autocomplete (Phase 2):** ช่องจุดเริ่มต้นและจุดหมายปลายทางแสดงรายการจากตาราง `locations` (พิมพ์เพิ่มเองได้) และดึง `default_km_from_tpp` มาใส่ในช่องระยะทางให้อัตโนมัติเมื่อเลือกจุดหมายปลายทาง
+
+### แท็บที่ 4: จัดการสถานที่ (Locations - Phase 2)
+- ดู เพิ่ม และลบรายชื่อสถานที่ประจำ (`name`) พร้อมระยะทางมาตรฐาน (`default_km_from_tpp`) จากตาราง `locations` บน Supabase
 
 ---
 
 ## 6. แผนการพัฒนา (Implementation Roadmap)
 
 ### Phase 1: MVP (ทำทันที)
-- [ ] สร้างโปรเจกต์ Vite + React + Tailwind CSS v4 + Lucide React
-- [ ] ตั้งค่า `vite.config.js` (`base: '/tpp-messenger/'`)
-- [ ] เชื่อมต่อ Supabase (`src/supabaseClient.js`) ด้วย Project URL และ Publishable Key
-- [ ] พัฒนา 3 หน้าจอหลัก (Messenger View, Report Table, Create Trip Form)
-- [ ] สร้าง GitHub Actions Workflow (`.github/workflows/deploy.yml`) สำหรับ Deploy ขึ้น GitHub Pages
-- [ ] ทดสอบ Build (`npm run build`) และ Deploy ออนไลน์
+- [x] สร้างโปรเจกต์ Vite + React + Tailwind CSS v4 + Lucide React
+- [x] ตั้งค่า `vite.config.js` (`base: '/tpp-messenger/'`)
+- [x] เชื่อมต่อ Supabase (`src/supabaseClient.js`) ด้วย Project URL และ Publishable Key
+- [x] พัฒนา 3 หน้าจอหลัก (Messenger View, Report Table, Create Trip Form)
+- [x] สร้าง GitHub Actions Workflow (`.github/workflows/deploy.yml`) สำหรับ Deploy ขึ้น GitHub Pages
+- [x] ทดสอบ Build (`npm run build`) และ Deploy ออนไลน์
 
 ### Phase 2: ส่วนเสริมในอนาคต (Future Enhancements)
 - [ ] **Proof of Delivery:** ให้แมสเซ็นเจอร์ถ่ายรูปสลิป/ใบรับเอกสารแนบในแต่ละจุดแวะ (ใช้ Supabase Storage)
-- [ ] **Master Locations:** ตารางฐานข้อมูลสถานที่ประจำและระยะทางมาตรฐาน เพื่อเลือกจาก Dropdown ได้เลยไม่ต้องพิมพ์ใหม่
-- [ ] **Edit / Delete Trip:** แก้ไขหรือลบรอบวิ่งและจุดแวะที่มีอยู่แล้วได้
+- [x] **Master Locations:** ตารางฐานข้อมูลสถานที่ประจำ (`locations`) และระยะทางมาตรฐาน พร้อมแท็บจัดการสถานที่ และดึงค่าอัตโนมัติในฟอร์มเพิ่มรอบวิ่ง
+- [x] **Edit / Delete Trip:** เพิ่มปุ่มลบรอบวิ่ง (พร้อม Confirm) และปุ่ม `+ แทรกจุดแวะ` ในหน้าจอมือถือเพื่อแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที
 - [ ] **Export Excel (.xlsx / .csv):** ส่งออกรายงานประจำวันหรือรายเดือนเพื่อใช้เบิกค่าน้ำมัน
 - [ ] **Notification:** แจ้งเตือนเข้ากลุ่ม Telegram เมื่อมีการสร้างรอบวิ่งใหม่หรือส่งงานเสร็จสิ้น
 
