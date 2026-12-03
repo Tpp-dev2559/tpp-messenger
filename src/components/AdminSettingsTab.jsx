@@ -16,24 +16,12 @@ import {
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
+  extractStoragePathFromUrl,
   parseFuelRate,
   parseMessengerList,
   sendTelegramMessage,
 } from '../utils/helpers'
 import { formatDateDDMMYYYY, formatTime24H } from '../utils/dateTime'
-
-function extractStoragePathFromUrl(photoUrl) {
-  if (!photoUrl) return null
-  const marker = '/pod-images/'
-  const idx = photoUrl.indexOf(marker)
-  if (idx === -1) return null
-  const rawPath = photoUrl.slice(idx + marker.length).split('?')[0]
-  try {
-    return decodeURIComponent(rawPath)
-  } catch {
-    return rawPath
-  }
-}
 
 function ToggleSwitch({ checked, onChange, label, description }) {
   return (

@@ -244,6 +244,19 @@ export async function fetchOsrmDistancesFromOrigin(originLoc, targetLocs) {
   return distanceMap
 }
 
+export function extractStoragePathFromUrl(photoUrl) {
+  if (!photoUrl) return null
+  const marker = '/pod-images/'
+  const idx = photoUrl.indexOf(marker)
+  if (idx === -1) return null
+  const rawPath = photoUrl.slice(idx + marker.length).split('?')[0]
+  try {
+    return decodeURIComponent(rawPath)
+  } catch {
+    return rawPath
+  }
+}
+
 export async function compressImageToJpegBlob(file, maxWidth = 1024, quality = 0.75) {
   const objectUrl = URL.createObjectURL(file)
   try {

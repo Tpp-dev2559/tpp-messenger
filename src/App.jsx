@@ -38,6 +38,7 @@ import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
   DEPARTMENT_SUGGESTIONS,
+  extractStoragePathFromUrl,
   fetchOsrmDistancesFromOrigin,
   fetchOsrmRoadDistanceKm,
   findLocationByName,
@@ -410,12 +411,89 @@ export default function App() {
     }
   }
 
-  async function handleConfirmCompleteStop(trip, stop, photoUrl) {
+  async function handleConfirmCompleteStop(
+    trip,
+    stop,
+    photoUrl,
+    isEditPhotoMode = false,
+  ) {
+    if (isEditPhotoMode) {
+      const currentEditCount = stop.photo_edit_count ?? 0
+      if (currentEditCount >= 1) {
+        throw new Error('ใช้สิทธิ์แก้ไขรูปหลักฐานครบ 1 ครั้งแล้ว')
+      }
+      if (!photoUrl) {
+        throw new Error('กรุณาเลือกรูปหลักฐานใหม่')
+      }
+
+      const nextEditCount = currentEditCount + 1
+      const { error: stopError } = await supabase
+        .from('trip_stops')
+        .update({
+          photo_url: photoUrl,
+          photo_edit_count: nextEditCount,
+        })
+        .eq('id', stop.id)
+
+      if (stopError) throw stopError
+
+      // Optionally remove old POD photo from pod-images to save storage space
+      const oldPath = extractStoragePathFromUrl(stop.photo_url)
+      const newPath = extractStoragePathFromUrl(photoUrl)
+      if (oldPath && oldPath !== newPath) {
+        try {
+          await supabase.storage.from('pod-images').remove([oldPath])
+        } catch (cleanupErr) {
+          console.warn('Old POD photo cleanup failed:', cleanupErr)
+        }
+      }
+
+      setTrips((prev) =>
+        prev.map((t) => {
+          if (t.id !== trip.id) return t
+          return {
+            ...t,
+            trip_stops: t.trip_stops.map((s) =>
+              s.id === stop.id
+                ? {
+                    ...s,
+                    photo_url: photoUrl,
+                    photo_edit_count: nextEditCount,
+                  }
+                : s,
+            ),
+          }
+        }),
+      )
+
+      setReportRefreshSignal((n) => n + 1)
+      setPodTarget(null)
+
+      if (
+        appSettings.telegram_enabled === 'true' &&
+        appSettings.telegram_notify_stop_done === 'true'
+      ) {
+        const lines = [
+          `📸 อัปเดตรูปหลักฐาน (แก้ไขครั้งที่ ${nextEditCount}/1)`,
+          `📅 วันที่: ${formatDateDDMMYYYY(trip.trip_date)} | รอบออก: ${formatTime24H(
+            trip.departure_time,
+          )}`,
+          `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
+          `📍 จุดที่ ${stop.stop_order} [${stop.department}]: ${stop.task_detail}`,
+          `🛣️ เส้นทาง: ${stop.origin} ➔ ${stop.destination}`,
+          `🖼️ รูปหลักฐานใหม่: ${photoUrl}`,
+        ]
+        sendTelegramNotification(appSettings, lines.join('\n'))
+      }
+      return
+    }
+
     const completedAtIso = new Date().toISOString()
 
     const updatePayload = {
       status: 'completed',
       completed_at: completedAtIso,
+      photo_edit_count: stop.photo_edit_count ?? 0,
       ...(photoUrl ? { photo_url: photoUrl } : {}),
     }
 
@@ -452,6 +530,7 @@ export default function App() {
                   ...s,
                   status: 'completed',
                   completed_at: completedAtIso,
+                  photo_edit_count: s.photo_edit_count ?? 0,
                   photo_url: photoUrl || s.photo_url,
                 }
               : s,
@@ -460,6 +539,7 @@ export default function App() {
       }),
     )
 
+    setReportRefreshSignal((n) => n + 1)
     setPodTarget(null)
 
     // Send Telegram notification if enabled
@@ -1410,29 +1490,53 @@ export default function App() {
                                       </span>
                                     </div>
 
-                                    {stop.photo_url && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setPreviewPhoto({
-                                            url: stop.photo_url,
-                                            title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
-                                            subtitle: `${formatDateDDMMYYYY(
-                                              trip.trip_date,
-                                            )}${doneTime ? ` ${doneTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
-                                          })
-                                        }
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
-                                      >
-                                        <img
-                                          src={stop.photo_url}
-                                          alt="POD thumbnail"
-                                          className="h-5 w-5 rounded object-cover"
-                                        />
-                                        <Camera className="h-3.5 w-3.5" />
-                                        <span>ดูรูปหลักฐาน</span>
-                                      </button>
-                                    )}
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {stop.photo_url && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPreviewPhoto({
+                                              url: stop.photo_url,
+                                              title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
+                                              subtitle: `${formatDateDDMMYYYY(
+                                                trip.trip_date,
+                                              )}${doneTime ? ` ${doneTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+                                        >
+                                          <img
+                                            src={stop.photo_url}
+                                            alt="POD thumbnail"
+                                            className="h-5 w-5 rounded object-cover"
+                                          />
+                                          <Camera className="h-3.5 w-3.5" />
+                                          <span>ดูรูปหลักฐาน</span>
+                                        </button>
+                                      )}
+
+                                      {userRole === 'messenger' &&
+                                        ((stop.photo_edit_count ?? 0) === 0 ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setPodTarget({
+                                                trip,
+                                                stop,
+                                                mode: 'edit_photo',
+                                              })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 shadow-xs transition hover:bg-amber-100"
+                                          >
+                                            <Pencil className="h-3 w-3" />
+                                            <span>แก้ไขรูป (1 ครั้ง)</span>
+                                          </button>
+                                        ) : (
+                                          <span className="inline-flex items-center rounded-lg border border-slate-200 bg-white/80 px-2 py-1 text-[11px] font-semibold text-slate-500">
+                                            แก้ไขรูปแล้ว (1/1)
+                                          </span>
+                                        ))}
+                                    </div>
                                   </div>
                                 ) : (
                                   <button

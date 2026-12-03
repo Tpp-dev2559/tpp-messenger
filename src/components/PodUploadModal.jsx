@@ -32,7 +32,9 @@ export default function PodUploadModal({
   }, [selectedFile])
 
   if (!target) return null
-  const { trip, stop } = target
+  const { trip, stop, mode = 'complete' } = target
+  const isEditPhotoMode = mode === 'edit_photo'
+  const mustHavePhoto = isEditPhotoMode || requirePhoto
 
   function handleFileChange(e) {
     const file = e.target.files?.[0]
@@ -42,8 +44,12 @@ export default function PodUploadModal({
   }
 
   async function handleSubmit() {
-    if (requirePhoto && !selectedFile) {
-      setErrorText('ระบบตั้งค่าให้จำเป็นต้องแนบรูปหลักฐานการส่งงานทุกครั้ง')
+    if (mustHavePhoto && !selectedFile) {
+      setErrorText(
+        isEditPhotoMode
+          ? 'กรุณาเลือกรูปหลักฐานใหม่ที่ต้องการเปลี่ยน'
+          : 'ระบบตั้งค่าให้จำเป็นต้องแนบรูปหลักฐานการส่งงานทุกครั้ง',
+      )
       return
     }
 
@@ -72,7 +78,7 @@ export default function PodUploadModal({
         uploadedPhotoUrl = publicData?.publicUrl || null
       }
 
-      await onConfirm(trip, stop, uploadedPhotoUrl)
+      await onConfirm(trip, stop, uploadedPhotoUrl, isEditPhotoMode)
     } catch (err) {
       setErrorText(err.message || 'ไม่สามารถอัปโหลดรูปหลักฐานหรือบันทึกสถานะได้')
     } finally {
@@ -90,7 +96,9 @@ export default function PodUploadModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                ยืนยันการส่งงาน (จุดที่ {stop.stop_order})
+                {isEditPhotoMode
+                  ? 'แก้ไขรูปหลักฐาน (เหลือสิทธิ์แก้ไข 1 ครั้ง)'
+                  : `ยืนยันการส่งงาน (จุดที่ ${stop.stop_order})`}
               </h3>
               <p className="text-xs text-slate-500">{stop.department}</p>
             </div>
@@ -127,9 +135,15 @@ export default function PodUploadModal({
           <div>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">
-                รูปภาพหลักฐานการส่งงาน (Proof of Delivery)
+                {isEditPhotoMode
+                  ? 'เลือกรูปหลักฐานใหม่ (แทนที่รูปเดิม)'
+                  : 'รูปภาพหลักฐานการส่งงาน (Proof of Delivery)'}
               </span>
-              {requirePhoto ? (
+              {isEditPhotoMode ? (
+                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                  แก้ไขได้ 1 ครั้ง
+                </span>
+              ) : requirePhoto ? (
                 <span className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700">
                   บังคับแนบรูป
                 </span>
@@ -139,6 +153,20 @@ export default function PodUploadModal({
                 </span>
               )}
             </div>
+
+            {isEditPhotoMode && stop.photo_url && !previewUrl && (
+              <div className="mb-2.5 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2">
+                <img
+                  src={stop.photo_url}
+                  alt="รูปหลักฐานเดิม"
+                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                />
+                <div className="min-w-0 text-[11px] text-slate-600">
+                  <div className="font-semibold text-slate-800">รูปหลักฐานเดิมปัจจุบัน</div>
+                  <div>เมื่อบันทึกรูปใหม่ ระบบจะลบรูปเดิมให้อัตโนมัติ (ไม่เปลี่ยนเวลาส่งงานเดิม)</div>
+                </div>
+              </div>
+            )}
 
             {previewUrl ? (
               <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
@@ -199,9 +227,13 @@ export default function PodUploadModal({
             </button>
             <button
               type="button"
-              disabled={uploading || (requirePhoto && !selectedFile)}
+              disabled={uploading || (mustHavePhoto && !selectedFile)}
               onClick={handleSubmit}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 sm:w-2/3"
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-50 sm:w-2/3 ${
+                isEditPhotoMode
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
             >
               {uploading ? (
                 <>
@@ -212,9 +244,11 @@ export default function PodUploadModal({
                 <>
                   <CheckCircle2 className="h-4 w-4" />
                   <span>
-                    {selectedFile
-                      ? 'ส่งงานพร้อมรูปหลักฐาน'
-                      : 'ส่งงานแบบไม่แนบรูป'}
+                    {isEditPhotoMode
+                      ? 'บันทึกรูปหลักฐานใหม่'
+                      : selectedFile
+                        ? 'ส่งงานพร้อมรูปหลักฐาน'
+                        : 'ส่งงานแบบไม่แนบรูป'}
                   </span>
                 </>
               )}
