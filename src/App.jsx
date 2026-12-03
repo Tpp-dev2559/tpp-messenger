@@ -1349,6 +1349,9 @@ export default function App() {
                   const badge = STATUS_BADGES[trip.status] || STATUS_BADGES.pending
                   const isDeletingTrip = deletingTripId === trip.id
                   const isInsertOpen = insertStopTripId === trip.id
+                  const firstPendingIdx = trip.trip_stops.findIndex(
+                    (s) => (s.status || 'pending') === 'pending',
+                  )
 
                   return (
                     <div
@@ -1422,167 +1425,208 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Stops List */}
-                      <div className="divide-y divide-slate-100">
-                        {trip.trip_stops.map((stop) => {
-                          const isDone = stop.status === 'completed'
-                          const doneTime = stop.completed_at
-                            ? formatTime24H(stop.completed_at)
-                            : null
+                      {/* Vertical Timeline Stops List (Expanded Bird's-Eye View) */}
+                      <div className="p-4">
+                        {trip.trip_stops.length === 0 ? (
+                          <p className="py-4 text-center text-xs text-slate-400">
+                            ยังไม่มีจุดแวะในรอบวิ่งนี้
+                          </p>
+                        ) : (
+                          <div className="space-y-0">
+                            {trip.trip_stops.map((stop, idx) => {
+                              const isDone = stop.status === 'completed'
+                              const isActive = !isDone && idx === firstPendingIdx
+                              const isLast = idx === trip.trip_stops.length - 1
+                              const doneTime = stop.completed_at
+                                ? formatTime24H(stop.completed_at)
+                                : null
 
-                          return (
-                            <div
-                              key={stop.id}
-                              className={`p-4 transition ${
-                                isDone ? 'bg-emerald-50/40' : 'bg-white'
-                              }`}
-                            >
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                                      isDone
-                                        ? 'bg-emerald-600 text-white'
-                                        : 'bg-blue-600 text-white'
-                                    }`}
-                                  >
-                                    {stop.stop_order}
-                                  </span>
-                                  <div>
-                                    <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                                      {stop.department}
+                              return (
+                                <div key={stop.id} className="flex items-stretch gap-3">
+                                  {/* Left Vertical Timeline Rail */}
+                                  <div className="flex w-7 shrink-0 flex-col items-center">
+                                    <span
+                                      className={`z-10 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${
+                                        isDone
+                                          ? 'bg-emerald-600 text-white'
+                                          : isActive
+                                            ? 'bg-blue-600 text-white ring-4 ring-blue-100'
+                                            : 'bg-slate-200 text-slate-600'
+                                      }`}
+                                    >
+                                      {stop.stop_order}
                                     </span>
+                                    {!isLast && (
+                                      <div
+                                        className={`my-1 w-0.5 flex-1 ${
+                                          isDone ? 'bg-emerald-300' : 'bg-slate-200'
+                                        }`}
+                                      />
+                                    )}
                                   </div>
-                                </div>
 
-                                <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-slate-500">
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                                    <Route className="h-3 w-3 text-blue-600" />
-                                    {Number(stop.distance_km).toFixed(1)} km
-                                  </span>
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 tabular-nums">
-                                    <Clock className="h-3 w-3" />
-                                    กำหนด {formatTime24H(stop.due_time)}
-                                  </span>
-                                  {canManageTrips && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setEditingStopTarget({ trip, stop })
-                                        }
-                                        title="แก้ไขจุดแวะนี้"
-                                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
-                                      >
-                                        <Pencil className="h-3.5 w-3.5" />
-                                      </button>
-                                      {canDeleteStop(stop) && (
-                                        <button
-                                          type="button"
-                                          disabled={deletingStopId === stop.id}
-                                          onClick={() =>
-                                            handleDeleteSingleStop(trip, stop)
-                                          }
-                                          title="ลบจุดแวะนี้"
-                                          className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                                        >
-                                          {deletingStopId === stop.id ? (
-                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                          ) : (
-                                            <Trash2 className="h-3.5 w-3.5" />
+                                  {/* Right Expanded Stop Card */}
+                                  <div className={`min-w-0 flex-1 ${isLast ? '' : 'pb-3.5'}`}>
+                                    <div
+                                      className={`rounded-xl p-3.5 transition ${
+                                        isDone
+                                          ? 'border border-emerald-200 bg-emerald-50/40'
+                                          : isActive
+                                            ? 'border-2 border-blue-600 bg-white shadow-sm'
+                                            : 'border border-slate-200 bg-slate-50/80'
+                                      }`}
+                                    >
+                                      <div className="flex flex-wrap items-start justify-between gap-2">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {isActive && (
+                                            <span className="inline-flex items-center rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                                              กำลังดำเนินการ / จุดถัดไป
+                                            </span>
                                           )}
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-
-                              <p className="mt-2.5 text-sm font-semibold text-slate-900">
-                                {stop.task_detail}
-                              </p>
-
-                              <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
-                                <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                                <span className="break-words">
-                                  {stop.origin} <span className="mx-1 text-slate-400">→</span>{' '}
-                                  {stop.destination}
-                                </span>
-                              </div>
-
-                              <div className="mt-3">
-                                {isDone ? (
-                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-100/80 px-3.5 py-2.5 text-sm font-semibold text-emerald-800">
-                                    <div className="flex items-center gap-2">
-                                      <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                      <span>
-                                        ส่งงานเรียบร้อยแล้ว
-                                        {doneTime ? ` (${doneTime})` : ''}
-                                      </span>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      {stop.photo_url && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setPreviewPhoto({
-                                              url: stop.photo_url,
-                                              title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
-                                              subtitle: `${formatDateDDMMYYYY(
-                                                trip.trip_date,
-                                              )}${doneTime ? ` ${doneTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
-                                            })
-                                          }
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
-                                        >
-                                          <img
-                                            src={stop.photo_url}
-                                            alt="POD thumbnail"
-                                            className="h-5 w-5 rounded object-cover"
-                                          />
-                                          <Camera className="h-3.5 w-3.5" />
-                                          <span>ดูรูปหลักฐาน</span>
-                                        </button>
-                                      )}
-
-                                      {userRole === 'messenger' &&
-                                        ((stop.photo_edit_count ?? 0) === 0 ? (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setPodTarget({
-                                                trip,
-                                                stop,
-                                                mode: 'edit_photo',
-                                              })
-                                            }
-                                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 shadow-xs transition hover:bg-amber-100"
+                                          {!isDone && !isActive && (
+                                            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-200/70 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                                              รอคิวลำดับถัดไป
+                                            </span>
+                                          )}
+                                          <span
+                                            className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
+                                              isDone || isActive
+                                                ? 'bg-slate-100 text-slate-700'
+                                                : 'border border-slate-200 bg-white text-slate-600'
+                                            }`}
                                           >
-                                            <Pencil className="h-3 w-3" />
-                                            <span>แก้ไขรูป (1 ครั้ง)</span>
-                                          </button>
-                                        ) : (
-                                          <span className="inline-flex items-center rounded-lg border border-slate-200 bg-white/80 px-2 py-1 text-[11px] font-semibold text-slate-500">
-                                            แก้ไขรูปแล้ว (1/1)
+                                            {stop.department}
                                           </span>
-                                        ))}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-slate-500">
+                                          <span
+                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                                              isDone || isActive
+                                                ? 'bg-slate-100 text-slate-700'
+                                                : 'border border-slate-200 bg-white text-slate-500'
+                                            }`}
+                                          >
+                                            <Route
+                                              className={`h-3 w-3 ${
+                                                isDone || isActive ? 'text-blue-600' : 'text-slate-400'
+                                              }`}
+                                            />
+                                            {Number(stop.distance_km).toFixed(1)} km
+                                          </span>
+                                          <span
+                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium tabular-nums ${
+                                              isDone || isActive
+                                                ? 'bg-amber-50 text-amber-800'
+                                                : 'border border-slate-200 bg-white text-slate-500'
+                                            }`}
+                                          >
+                                            <Clock className="h-3 w-3" />
+                                            กำหนด {formatTime24H(stop.due_time)}
+                                          </span>
+                                          {canManageTrips && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setEditingStopTarget({ trip, stop })
+                                                }
+                                                title="แก้ไขจุดแวะนี้"
+                                                className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                                              >
+                                                <Pencil className="h-3.5 w-3.5" />
+                                              </button>
+                                              {canDeleteStop(stop) && (
+                                                <button
+                                                  type="button"
+                                                  disabled={deletingStopId === stop.id}
+                                                  onClick={() =>
+                                                    handleDeleteSingleStop(trip, stop)
+                                                  }
+                                                  title="ลบจุดแวะนี้"
+                                                  className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                                >
+                                                  {deletingStopId === stop.id ? (
+                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                  ) : (
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                  )}
+                                                </button>
+                                              )}
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <p
+                                        className={`mt-2.5 text-sm font-semibold ${
+                                          isDone || isActive ? 'text-slate-900' : 'text-slate-600'
+                                        }`}
+                                      >
+                                        {stop.task_detail}
+                                      </p>
+
+                                      <div
+                                        className={`mt-2 flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium ${
+                                          isDone || isActive
+                                            ? 'bg-slate-50 text-slate-700'
+                                            : 'border border-slate-200/70 bg-white/80 text-slate-500'
+                                        }`}
+                                      >
+                                        <MapPin
+                                          className={`h-3.5 w-3.5 shrink-0 ${
+                                            isDone || isActive ? 'text-blue-600' : 'text-slate-400'
+                                          }`}
+                                        />
+                                        <span className="break-words">
+                                          {stop.origin}{' '}
+                                          <span className="mx-1 text-slate-400">→</span>{' '}
+                                          {stop.destination}
+                                        </span>
+                                      </div>
+
+                                      {isDone && (
+                                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-100/80 px-3.5 py-2.5 text-sm font-semibold text-emerald-800">
+                                          <div className="flex items-center gap-2">
+                                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                            <span>
+                                              ส่งงานเรียบร้อยแล้ว
+                                              {doneTime ? ` (${doneTime})` : ''}
+                                            </span>
+                                          </div>
+
+                                          {Boolean(stop.photo_url) && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setPreviewPhoto({
+                                                  url: stop.photo_url,
+                                                  title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
+                                                  subtitle: `${formatDateDDMMYYYY(
+                                                    trip.trip_date,
+                                                  )}${doneTime ? ` ${doneTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+                                            >
+                                              <img
+                                                src={stop.photo_url}
+                                                alt="POD thumbnail"
+                                                className="h-5 w-5 rounded object-cover"
+                                              />
+                                              <Camera className="h-3.5 w-3.5" />
+                                              <span>ดูรูปหลักฐาน</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPodTarget({ trip, stop })}
-                                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.99]"
-                                  >
-                                    <Camera className="h-4 w-4" />
-                                    <span>ส่งงาน / แนบหลักฐาน</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )
-                        })}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       {/* Insert Urgent Stop Footer (Staff/Admin only) */}
