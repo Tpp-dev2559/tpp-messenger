@@ -1921,6 +1921,17 @@ export default function App() {
           <AdminSettingsTab
             settings={appSettings}
             onSettingsUpdated={(updated) => setAppSettings(updated)}
+            onPhotosCleaned={(cleanedIds) => {
+              const idSet = new Set(cleanedIds)
+              setTrips((prev) =>
+                prev.map((trip) => ({
+                  ...trip,
+                  trip_stops: trip.trip_stops.map((stop) =>
+                    idSet.has(stop.id) ? { ...stop, photo_url: null } : stop,
+                  ),
+                })),
+              )
+            }}
           />
         )}
       </main>

@@ -109,6 +109,7 @@
 - จัดการ `staff_pin` และ `admin_pin` (ตัวเลข 4 หลัก)
 - เปิด/ปิดกฎบังคับถ่ายรูปหลักฐาน (`require_pod_photo`)
 - ตั้งค่า Telegram Bot (`telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) พร้อมปุ่มทดสอบส่งข้อความ และส่งแจ้งเตือนอัตโนมัติเมื่อเปิดรอบวิ่งใหม่ แทรกจุดแวะ หรือส่งงานสำเร็จ/จบรอบ
+- **จัดการพื้นที่เก็บรูป (Storage Cleanup):** ปุ่มลบรูปหลักฐาน POD ที่เสร็จสิ้นเกิน 90 วันออกจาก bucket `pod-images` และล้าง `photo_url` ใน `trip_stops`
 
 ---
 

@@ -3,14 +3,29 @@ import {
   Bell,
   Camera,
   CheckCircle2,
+  HardDrive,
   KeyRound,
   Loader2,
   Save,
   Send,
   Settings,
+  Trash2,
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { sendTelegramMessage } from '../utils/helpers'
+
+function extractStoragePathFromUrl(photoUrl) {
+  if (!photoUrl) return null
+  const marker = '/pod-images/'
+  const idx = photoUrl.indexOf(marker)
+  if (idx === -1) return null
+  const rawPath = photoUrl.slice(idx + marker.length).split('?')[0]
+  try {
+    return decodeURIComponent(rawPath)
+  } catch {
+    return rawPath
+  }
+}
 
 function ToggleSwitch({ checked, onChange, label, description }) {
   return (
@@ -40,12 +55,18 @@ function ToggleSwitch({ checked, onChange, label, description }) {
   )
 }
 
-export default function AdminSettingsTab({ settings, onSettingsUpdated }) {
+export default function AdminSettingsTab({
+  settings,
+  onSettingsUpdated,
+  onPhotosCleaned,
+}) {
   const [draft, setDraft] = useState(settings)
   const [saving, setSaving] = useState(false)
   const [testingTelegram, setTestingTelegram] = useState(false)
   const [saveFeedback, setSaveFeedback] = useState({ type: '', text: '' })
   const [telegramFeedback, setTelegramFeedback] = useState({ type: '', text: '' })
+  const [cleaningStorage, setCleaningStorage] = useState(false)
+  const [cleanupFeedback, setCleanupFeedback] = useState({ type: '', text: '' })
 
   useEffect(() => {
     setDraft(settings)
@@ -135,8 +156,83 @@ export default function AdminSettingsTab({ settings, onSettingsUpdated }) {
     }
   }
 
+  async function handleCleanupOldPhotos() {
+    if (cleaningStorage) return
+    setCleanupFeedback({ type: '', text: '' })
+    setCleaningStorage(true)
+
+    try {
+      const cutoffIso = new Date(
+        Date.now() - 90 * 24 * 60 * 60 * 1000,
+      ).toISOString()
+
+      const { data: oldStops, error: fetchError } = await supabase
+        .from('trip_stops')
+        .select('id, photo_url, completed_at')
+        .not('photo_url', 'is', null)
+        .lt('completed_at', cutoffIso)
+
+      if (fetchError) throw fetchError
+
+      const targets = (oldStops || []).filter(
+        (stop) => (stop.photo_url || '').trim() !== '',
+      )
+
+      if (targets.length === 0) {
+        setCleanupFeedback({
+          type: 'success',
+          text: 'ไม่พบรูปหลักฐานที่เก่ากว่า 90 วัน พื้นที่จัดเก็บสะอาดเรียบร้อยแล้ว',
+        })
+        return
+      }
+
+      const confirmed = window.confirm(
+        `พบรูปหลักฐานที่เก่ากว่า 90 วัน จำนวน ${targets.length} รายการ ต้องการลบไฟล์ออกจาก Storage และล้างข้อมูลลิงก์ใช่หรือไม่?`,
+      )
+      if (!confirmed) {
+        return
+      }
+
+      const filePaths = targets
+        .map((stop) => extractStoragePathFromUrl(stop.photo_url))
+        .filter(Boolean)
+
+      for (let i = 0; i < filePaths.length; i += 100) {
+        const batch = filePaths.slice(i, i + 100)
+        const { error: removeError } = await supabase.storage
+          .from('pod-images')
+          .remove(batch)
+        if (removeError) throw removeError
+      }
+
+      const stopIds = targets.map((stop) => stop.id)
+      const { error: updateError } = await supabase
+        .from('trip_stops')
+        .update({ photo_url: null })
+        .in('id', stopIds)
+
+      if (updateError) throw updateError
+
+      if (onPhotosCleaned) {
+        onPhotosCleaned(stopIds)
+      }
+
+      setCleanupFeedback({
+        type: 'success',
+        text: `ลบรูปหลักฐานที่เก่ากว่า 90 วันสำเร็จแล้ว จำนวน ${targets.length} รูป`,
+      })
+    } catch (err) {
+      setCleanupFeedback({
+        type: 'error',
+        text: err.message || 'เกิดข้อผิดพลาดในการลบรูปหลักฐานเก่า',
+      })
+    } finally {
+      setCleaningStorage(false)
+    }
+  }
+
   return (
-    <section className="mx-auto max-w-4xl">
+    <section className="mx-auto max-w-4xl space-y-6">
       <form onSubmit={handleSaveSettings} className="space-y-6">
         {/* Header Card */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -375,6 +471,59 @@ export default function AdminSettingsTab({ settings, onSettingsUpdated }) {
           </div>
         </div>
       </form>
+
+      {/* Section D: Storage Cleanup */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+          <HardDrive className="h-5 w-5 text-rose-600" />
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              4. จัดการพื้นที่เก็บรูป (Storage Cleanup)
+            </h3>
+            <p className="text-xs text-slate-500">
+              ลบรูปภาพหลักฐานการส่งงาน (POD) ที่เสร็จสิ้นมานานกว่า 90 วันออกจาก bucket{' '}
+              <code>pod-images</code> เพื่อประหยัดพื้นที่จัดเก็บ (ข้อมูลประวัติงานในตารางยังคงอยู่)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-xl border border-rose-100 bg-rose-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs text-slate-600">
+            ระบบจะค้นหารายการใน <code>trip_stops</code> ที่มี <code>completed_at</code>{' '}
+            เก่ากว่า 90 วัน และมีไฟล์รูปภาพ เพื่อลบไฟล์และล้าง <code>photo_url</code>
+          </div>
+          <button
+            type="button"
+            disabled={cleaningStorage}
+            onClick={handleCleanupOldPhotos}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
+          >
+            {cleaningStorage ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>กำลังตรวจสอบและลบรูปเก่า...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>ลบรูปหลักฐานที่เก่ากว่า 90 วัน</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {cleanupFeedback.text && (
+          <div
+            className={`mt-4 rounded-xl border px-4 py-3 text-xs font-semibold ${
+              cleanupFeedback.type === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
+            {cleanupFeedback.text}
+          </div>
+        )}
+      </div>
     </section>
   )
 }
