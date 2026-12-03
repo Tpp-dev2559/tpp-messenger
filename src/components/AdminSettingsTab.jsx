@@ -65,6 +65,7 @@ function ToggleSwitch({ checked, onChange, label, description }) {
 
 export default function AdminSettingsTab({
   settings,
+  isAdmin = false,
   onSettingsUpdated,
   onPhotosCleaned,
 }) {
@@ -358,56 +359,75 @@ export default function AdminSettingsTab({
 
   return (
     <section className="mx-auto max-w-4xl space-y-6">
-      <form onSubmit={handleSaveSettings} className="space-y-6">
-        {/* Header Card */}
+      {!isAdmin && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
               <Settings className="h-5 w-5" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                ตั้งค่าระบบ (Admin Settings)
+                ตั้งค่าระบบ (เจ้าหน้าที่ / ธุรการ)
               </h2>
               <p className="text-xs text-slate-500">
-                จัดการรหัส PIN เข้าใช้งาน กฎการแนบรูปหลักฐาน และแจ้งเตือน Telegram Bot
+                จัดการรายชื่อพนักงานส่งเอกสารประจำและอัตราคำนวณค่าน้ำมัน
               </p>
             </div>
           </div>
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>กำลังบันทึก...</span>
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                <span>บันทึกการตั้งค่าทั้งหมด</span>
-              </>
-            )}
-          </button>
         </div>
+      )}
 
-        {saveFeedback.text && (
-          <div
-            className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${
-              saveFeedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-red-200 bg-red-50 text-red-700'
-            }`}
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{saveFeedback.text}</span>
+      {isAdmin && (
+        <form onSubmit={handleSaveSettings} className="space-y-6">
+          {/* Header Card */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
+                <Settings className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  ตั้งค่าระบบ (Admin Settings)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  จัดการรหัส PIN เข้าใช้งาน กฎการแนบรูปหลักฐาน และแจ้งเตือน Telegram Bot
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>กำลังบันทึก...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" />
+                  <span>บันทึกการตั้งค่าทั้งหมด</span>
+                </>
+              )}
+            </button>
           </div>
-        )}
 
-        {/* Section A: PIN Access Control */}
+          {saveFeedback.text && (
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${
+                saveFeedback.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{saveFeedback.text}</span>
+            </div>
+          )}
+
+          {/* Section A: PIN Access Control */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
             <KeyRound className="h-5 w-5 text-amber-600" />
@@ -595,9 +615,10 @@ export default function AdminSettingsTab({
             )}
           </div>
         </div>
-      </form>
+        </form>
+      )}
 
-      {/* Section D: Master Messengers & Fuel Cost Rate */}
+      {/* Section D: Master Messengers & Fuel Cost Rate (Staff & Admin) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Master Messengers Card */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -605,7 +626,7 @@ export default function AdminSettingsTab({
             <Users className="h-5 w-5 text-blue-600" />
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                4. รายชื่อพนักงานส่งเอกสาร (Master Messengers)
+                {isAdmin ? '4. ' : '1. '}รายชื่อพนักงานส่งเอกสาร (Master Messengers)
               </h3>
               <p className="text-xs text-slate-500">
                 กำหนดรายชื่อพนักงานมาตรฐานสำหรับเลือกในฟอร์มเพิ่มและแก้ไขรอบวิ่ง
@@ -686,7 +707,7 @@ export default function AdminSettingsTab({
             <Fuel className="h-5 w-5 text-emerald-600" />
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                5. อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate)
+                {isAdmin ? '5. ' : '2. '}อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate)
               </h3>
               <p className="text-xs text-slate-500">
                 ใช้คำนวณค่าน้ำมันประมาณการในหน้ารายงานประจำวันและสรุปรายเดือน
@@ -749,58 +770,60 @@ export default function AdminSettingsTab({
         </div>
       </div>
 
-      {/* Section E: Storage Cleanup */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
-          <HardDrive className="h-5 w-5 text-rose-600" />
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              6. จัดการพื้นที่เก็บรูป (Storage Cleanup)
-            </h3>
-            <p className="text-xs text-slate-500">
-              ลบรูปภาพหลักฐานการส่งงาน (POD) ที่เสร็จสิ้นมานานกว่า 90 วันออกจาก bucket{' '}
-              <code>pod-images</code> เพื่อประหยัดพื้นที่จัดเก็บ (ข้อมูลประวัติงานในตารางยังคงอยู่)
-            </p>
+      {/* Section E: Storage Cleanup (Admin only) */}
+      {isAdmin && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+            <HardDrive className="h-5 w-5 text-rose-600" />
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                6. จัดการพื้นที่เก็บรูป (Storage Cleanup)
+              </h3>
+              <p className="text-xs text-slate-500">
+                ลบรูปภาพหลักฐานการส่งงาน (POD) ที่เสร็จสิ้นมานานกว่า 90 วันออกจาก bucket{' '}
+                <code>pod-images</code> เพื่อประหยัดพื้นที่จัดเก็บ (ข้อมูลประวัติงานในตารางยังคงอยู่)
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-rose-100 bg-rose-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-xs text-slate-600">
-            ระบบจะค้นหารายการใน <code>trip_stops</code> ที่มี <code>completed_at</code>{' '}
-            เก่ากว่า 90 วัน และมีไฟล์รูปภาพ เพื่อลบไฟล์และล้าง <code>photo_url</code>
+          <div className="flex flex-col gap-3 rounded-xl border border-rose-100 bg-rose-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-slate-600">
+              ระบบจะค้นหารายการใน <code>trip_stops</code> ที่มี <code>completed_at</code>{' '}
+              เก่ากว่า 90 วัน และมีไฟล์รูปภาพ เพื่อลบไฟล์และล้าง <code>photo_url</code>
+            </div>
+            <button
+              type="button"
+              disabled={cleaningStorage}
+              onClick={handleCleanupOldPhotos}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
+            >
+              {cleaningStorage ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>กำลังตรวจสอบและลบรูปเก่า...</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>ลบรูปหลักฐานที่เก่ากว่า 90 วัน</span>
+                </>
+              )}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={cleaningStorage}
-            onClick={handleCleanupOldPhotos}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60"
-          >
-            {cleaningStorage ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>กำลังตรวจสอบและลบรูปเก่า...</span>
-              </>
-            ) : (
-              <>
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>ลบรูปหลักฐานที่เก่ากว่า 90 วัน</span>
-              </>
-            )}
-          </button>
-        </div>
 
-        {cleanupFeedback.text && (
-          <div
-            className={`mt-4 rounded-xl border px-4 py-3 text-xs font-semibold ${
-              cleanupFeedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-red-200 bg-red-50 text-red-700'
-            }`}
-          >
-            {cleanupFeedback.text}
-          </div>
-        )}
-      </div>
+          {cleanupFeedback.text && (
+            <div
+              className={`mt-4 rounded-xl border px-4 py-3 text-xs font-semibold ${
+                cleanupFeedback.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              {cleanupFeedback.text}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }

@@ -76,8 +76,8 @@
 
 ### หน้าแรก: Role-Based Home Portal (Phase 3)
 1. **พนักงานวิ่งงาน (Messenger):** เข้าใช้งานทันทีโดยไม่ต้องใส่ PIN แสดงเฉพาะคิวงานวิ่งและปุ่ม "ส่งงาน / แนบหลักฐาน" (ซ่อนเมนูจัดการทั้งหมด)
-2. **เจ้าหน้าที่ / ธุรการ (Staff):** ใส่ PIN 4 หลัก (`staff_pin` หรือ `admin_pin`) เปิดสิทธิ์แท็บ คิวงานวิ่ง (Operations), เพิ่มรอบวิ่ง, แทรกจุดแวะ, ลบรอบวิ่ง, ตารางรายงานประจำวัน และจัดการสถานที่ (Locations)
-3. **ผู้ดูแลระบบ (Admin):** ใส่ PIN 4 หลัก (`admin_pin`) เปิดสิทธิ์เต็มทั้งหมด รวมถึงแท็บตั้งค่าระบบ (Admin Settings)
+2. **เจ้าหน้าที่ / ธุรการ (Staff):** ใส่ PIN 4 หลัก (`staff_pin` หรือ `admin_pin`) เปิดสิทธิ์แท็บ คิวงานวิ่ง (Operations), เพิ่มรอบวิ่ง, แทรกจุดแวะ, แก้ไข/ลบรอบวิ่ง (ที่ยังไม่เสร็จ), ตารางรายงานประจำวัน/รายเดือน, จัดการสถานที่ (Locations), และตั้งค่าระบบ (เฉพาะรายชื่อพนักงานและอัตราค่าน้ำมัน)
+3. **ผู้ดูแลระบบ (Admin):** ใส่ PIN 4 หลัก (`admin_pin`) เปิดสิทธิ์เต็มทั้งหมด รวมถึงตั้งค่า PIN, กฎ POD, Telegram Bot และ Storage Cleanup
 - จดจำสิทธิ์ที่ปลดล็อกไว้ใน `sessionStorage` และมีปุ่ม "เปลี่ยนโหมด / หน้าแรก" บน Header
 
 ### แท็บที่ 1: คิวงานวิ่ง / หน้าจอมือถือ (Messenger & Operations View)
@@ -108,13 +108,15 @@
   1. **ค้นหาชื่อสถานที่** ผ่าน OpenStreetMap Nominatim API (`nominatim.openstreetmap.org`, `countrycodes=th`)
   2. **วางลิงก์ Google Maps** รองรับทั้งลิงก์สั้น (`maps.app.goo.gl`, `goo.gl/maps` ผ่าน `unshorten.me` / `allorigins`) และ URL เต็ม (`@lat,lng`, `?q=lat,lng`, `!3dlat!4dlng`, `/search/lat,lng`)
 
-### แท็บที่ 5: ตั้งค่าระบบ (Admin Settings - Phase 3 & 4)
-- จัดการ `staff_pin` และ `admin_pin` (ตัวเลข 4 หลัก)
-- เปิด/ปิดกฎบังคับถ่ายรูปหลักฐาน (`require_pod_photo`)
-- ตั้งค่า Telegram Bot (`telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) พร้อมปุ่มทดสอบส่งข้อความ และส่งแจ้งเตือนอัตโนมัติเมื่อเปิดรอบวิ่งใหม่ แทรกจุดแวะ หรือส่งงานสำเร็จ/จบรอบ
-- **รายชื่อพนักงานส่งเอกสาร (Master Messengers):** เพิ่ม/ลบรายชื่อพนักงานมาตรฐานใน `app_settings.messenger_list`
-- **อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate):** กำหนดอัตรา `fuel_rate_per_km` (บาท/กม.) สำหรับคำนวณค่าน้ำมันประมาณการในรายงาน
-- **จัดการพื้นที่เก็บรูป (Storage Cleanup):** ปุ่มลบรูปหลักฐาน POD ที่เสร็จสิ้นเกิน 90 วันออกจาก bucket `pod-images` และล้าง `photo_url` ใน `trip_stops`
+### แท็บที่ 5: ตั้งค่าระบบ (Settings - Scoped by Role)
+- **สิทธิ์ Staff (เจ้าหน้าที่ / ธุรการ):** แสดงเฉพาะ 2 การ์ดปฏิบัติการ:
+  - **รายชื่อพนักงานส่งเอกสาร (Master Messengers):** เพิ่ม/ลบรายชื่อพนักงานมาตรฐานใน `app_settings.messenger_list`
+  - **อัตราคำนวณค่าน้ำมัน (Fuel Cost Rate):** กำหนดอัตรา `fuel_rate_per_km` (บาท/กม.) สำหรับคำนวณค่าน้ำมันประมาณการในรายงาน
+- **สิทธิ์ Admin (ผู้ดูแลระบบ):** แสดงครบทุกส่วนเพิ่มเติมจาก Staff:
+  - จัดการ `staff_pin` และ `admin_pin` (ตัวเลข 4 หลัก)
+  - เปิด/ปิดกฎบังคับถ่ายรูปหลักฐาน (`require_pod_photo`)
+  - ตั้งค่า Telegram Bot (`telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) พร้อมปุ่มทดสอบส่งข้อความ
+  - **จัดการพื้นที่เก็บรูป (Storage Cleanup):** ปุ่มลบรูปหลักฐาน POD ที่เสร็จสิ้นเกิน 90 วันออกจาก bucket `pod-images` และล้าง `photo_url` ใน `trip_stops`
 
 ---
 

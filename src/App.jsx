@@ -1107,20 +1107,20 @@ export default function App() {
                 <span className="truncate">จัดการสถานที่ (Locations)</span>
               </button>
 
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('settings')}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                    activeTab === 'settings'
-                      ? 'bg-white text-purple-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Settings className="h-4 w-4 shrink-0" />
-                  <span className="truncate">ตั้งค่าระบบ (Admin Settings)</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === 'settings'
+                    ? 'bg-white text-purple-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {isAdmin ? 'ตั้งค่าระบบ (Admin Settings)' : 'ตั้งค่าระบบ'}
+                </span>
+              </button>
             </nav>
           )}
         </div>
@@ -1963,10 +1963,11 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 5: Admin Settings Tab (Admin only) */}
-        {isAdmin && activeTab === 'settings' && (
+        {/* VIEW 5: Settings Tab (Scoped for Staff, Full for Admin) */}
+        {canManageTrips && activeTab === 'settings' && (
           <AdminSettingsTab
             settings={appSettings}
+            isAdmin={isAdmin}
             onSettingsUpdated={(updated) => setAppSettings(updated)}
             onPhotosCleaned={(cleanedIds) => {
               const idSet = new Set(cleanedIds)

@@ -73,7 +73,7 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
               </h2>
               <p className="text-xs font-semibold text-amber-700">Staff / Operations</p>
               <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                จัดการคิวงาน เพิ่ม/แทรก/ลบรอบวิ่ง จัดการสถานที่ (Locations) และพิมพ์ตารางรายงานประจำวัน
+                จัดการคิวงาน เพิ่ม/แก้ไข/ลบรอบวิ่ง จัดการสถานที่ รายชื่อพนักงาน อัตราค่าน้ำมัน และพิมพ์รายงาน
               </p>
             </div>
             <div className="mt-5 w-full rounded-xl bg-amber-50 py-2 text-center text-xs font-bold text-amber-800 transition group-hover:bg-amber-500 group-hover:text-white">
