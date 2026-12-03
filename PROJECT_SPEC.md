@@ -51,6 +51,7 @@
 | `due_time` | `TIME` | กำหนดเวลาเสร็จ (เช่น `09:00`) |
 | `completed_at` | `TIMESTAMPTZ` | เวลาที่กดจบงานจริง (บันทึกอัตโนมัติ) |
 | `status` | `TEXT` | สถานะจุดแวะ (`pending`, `completed`) |
+| `photo_url` | `TEXT` | URL รูปภาพหลักฐานการส่งงาน (POD) จาก Supabase Storage `pod-images` |
 
 ### ตารางที่ 3: `locations` (ฐานข้อมูลสถานที่ประจำและพิกัดแผนที่ - Phase 2)
 | Column | Type | Description |
@@ -61,34 +62,53 @@
 | `lng` | `NUMERIC` / `DOUBLE PRECISION` | พิกัดลองจิจูด (Longitude) |
 | `created_at` | `TIMESTAMPTZ` | เวลาที่สร้างข้อมูล |
 
+### ตารางที่ 4: `app_settings` (การตั้งค่าระบบและความปลอดภัย - Phase 3)
+| Column | Type | Description |
+| :--- | :--- | :--- |
+| `key` | `TEXT` (PK) | ชื่อคีย์ตั้งค่า (`staff_pin`, `admin_pin`, `require_pod_photo`, `telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) |
+| `value` | `TEXT` | ค่าตั้งค่า (เช่น `'1111'`, `'9999'`, `'true'`, `'false'`) |
+| `updated_at` | `TIMESTAMPTZ` | เวลาที่แก้ไขล่าสุด |
+
 ---
 
 ## 5. ฟังก์ชันการทำงานและหน้าจอ (Features & UI/UX)
-ออกแบบให้สะอาด อ่านง่าย (Minimalist) รองรับทั้งหน้าจอมือถือและคอมพิวเตอร์ โดยมี **Date Picker** ด้านบนสำหรับเลือกดูข้อมูลตามวันที่ และแบ่งเป็น 4 แท็บหลัก:
+ออกแบบให้สะอาด อ่านง่าย (Minimalist) รองรับทั้งหน้าจอมือถือและคอมพิวเตอร์ โดยมี **Home Portal แยกสิทธิ์ตามบทบาท (Role-Based Access + 4-Digit PIN)** และ **Date Picker** ด้านบนสำหรับเลือกดูข้อมูลตามวันที่:
 
-### แท็บที่ 1: หน้าจอมือถือ (Messenger View)
+### หน้าแรก: Role-Based Home Portal (Phase 3)
+1. **พนักงานวิ่งงาน (Messenger):** เข้าใช้งานทันทีโดยไม่ต้องใส่ PIN แสดงเฉพาะคิวงานวิ่งและปุ่ม "ส่งงาน / แนบหลักฐาน" (ซ่อนเมนูจัดการทั้งหมด)
+2. **เจ้าหน้าที่ / ธุรการ (Staff):** ใส่ PIN 4 หลัก (`staff_pin` หรือ `admin_pin`) เปิดสิทธิ์แท็บ คิวงานวิ่ง (Operations), เพิ่มรอบวิ่ง, แทรกจุดแวะ, ลบรอบวิ่ง และตารางรายงานประจำวัน
+3. **ผู้ดูแลระบบ (Admin):** ใส่ PIN 4 หลัก (`admin_pin`) เปิดสิทธิ์เต็มทั้งหมด รวมถึงแท็บจัดการสถานที่ (Locations) และตั้งค่าระบบ (Admin Settings)
+- จดจำสิทธิ์ที่ปลดล็อกไว้ใน `sessionStorage` และมีปุ่ม "เปลี่ยนโหมด / หน้าแรก" บน Header
+
+### แท็บที่ 1: คิวงานวิ่ง / หน้าจอมือถือ (Messenger & Operations View)
 - แสดงการ์ดแยกตามรอบวิ่ง เรียงตาม `departure_time` พร้อมแสดงชื่อพนักงานและ **ระยะทางรวมของรอบ (km)**
 - แสดงรายการจุดแวะเรียงตาม `stop_order` (ลำดับที่, แผนก, รายละเอียดงาน, เส้นทาง `ต้นทาง ➔ ปลายทาง`, ระยะทาง, กำหนดเสร็จ)
-- **ปุ่มกดส่งงาน / เสร็จแล้ว:** กดเพื่ออัปเดตสถานะเป็น `completed` พร้อมบันทึกเวลาปัจจุบันลงใน `completed_at` อัตโนมัติ
-- **ลบรอบวิ่ง & แทรกจุดแวะ (Phase 2):** มีปุ่ม "ลบรอบวิ่ง" (พร้อม Confirm ก่อนลบ) ที่หัวการ์ด และปุ่ม "แทรกจุดแวะ" สำหรับแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที พร้อมคำนวณระยะทางผ่าน OSRM อัตโนมัติ
+- **Proof of Delivery (POD - Phase 3):** กดปุ่ม "ส่งงาน / แนบหลักฐาน" เพื่อเปิดหน้าต่างยืนยัน ถ่าย/เลือกรูปภาพ (บีบอัดฝั่ง Client ด้วย HTML5 `<canvas>` ไม่เกิน `1024px`, JPEG quality `0.75`) อัปโหลดไปยัง Supabase Storage bucket `pod-images` และบันทึก `photo_url` พร้อม `status: 'completed'` และ `completed_at` อัตโนมัติ (รองรับทั้งโหมดบังคับแนบรูปและไม่บังคับตามค่า `require_pod_photo`)
+- **ลบรอบวิ่ง & แทรกจุดแวะ (Staff/Admin):** มีปุ่ม "ลบรอบวิ่ง" (พร้อม Confirm ก่อนลบ) ที่หัวการ์ด และปุ่ม "+ แทรกจุดแวะ" สำหรับแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที พร้อมคำนวณระยะทางผ่าน OSRM อัตโนมัติ
 
-### แท็บที่ 2: ตารางรายงานประจำวัน (Daily Report Table)
+### แท็บที่ 2: ตารางรายงานประจำวัน (Daily Report Table - Staff/Admin)
 - แสดงข้อมูลในรูปแบบตารางเหมือนแบบฟอร์มเดิมของบริษัท:
   `วันที่ | เวลาออก | แผนกผู้ขอใช้บริการ | รายละเอียดงาน | สถานที่ (ต้นทาง ---> ปลายทาง) | ระยะทาง (km) | กำหนดเสร็จ | สถานะ / เวลาจริง`
-- แสดงวันที่และเวลาออกเฉพาะแถวแรกของแต่ละรอบวิ่งเพื่อความสะอาดตา
+- แสดงวันที่และเวลาออกเฉพาะแถวแรกของแต่ละรอบวิ่งเพื่อความสะอาดตา พร้อมปุ่มดูรูปภาพหลักฐาน (Lightbox) สำหรับงานที่มี `photo_url`
 - มีปุ่ม **พิมพ์ตาราง (`window.print()`)** พร้อมซ่อน Header/ปุ่มควบคุมตอนสั่งพิมพ์ (`print:hidden`)
 
-### แท็บที่ 3: เพิ่มรอบวิ่ง (Create Trip Form)
+### แท็บที่ 3: เพิ่มรอบวิ่ง (Create Trip Form - Staff/Admin)
 - กรอกข้อมูลรอบวิ่ง: เวลาออก, ชื่อพนักงานวิ่งงาน
 - เพิ่ม/ลบรายการจุดแวะ (Multi-stop) ได้ไม่จำกัด
 - **Auto-chain Route:** เมื่อกรอก `จุดหมายปลายทาง` ของจุดที่ 1 ระบบจะดึงค่านั้นไปใส่เป็น `จุดเริ่มต้น` ของจุดที่ 2 ให้อัตโนมัติ เพื่อลดการพิมพ์ซ้ำ
-- **OSRM Auto Road Distance (Phase 2):** ช่องจุดเริ่มต้นและจุดหมายปลายทางแสดงรายการจากตาราง `locations` (พิมพ์เพิ่มเองได้) เมื่อทั้งสองฝั่งมีพิกัด `lat`/`lng` ระบบจะเรียก OSRM Public Routing API (`router.project-osrm.org`) เพื่อคำนวณระยะทางวิ่งบนถนนจริงเป็นกิโลเมตร (ทศนิยม 1 ตำแหน่ง) ใส่ใน `distance_km` ให้อัตโนมัติ (แก้ไขเองได้)
+- **OSRM Auto Road Distance:** ช่องจุดเริ่มต้นและจุดหมายปลายทางแสดงรายการจากตาราง `locations` (พิมพ์เพิ่มเองได้) เมื่อทั้งสองฝั่งมีพิกัด `lat`/`lng` ระบบจะเรียก OSRM Public Routing API (`router.project-osrm.org`) เพื่อคำนวณระยะทางวิ่งบนถนนจริงเป็นกิโลเมตร (ทศนิยม 1 ตำแหน่ง) ใส่ใน `distance_km` ให้อัตโนมัติ (แก้ไขเองได้)
 
-### แท็บที่ 4: จัดการสถานที่ (Locations - Phase 2)
+### แท็บที่ 4: จัดการสถานที่ (Locations - Admin)
 - ดู เพิ่ม และลบรายชื่อสถานที่ประจำ (`name`, `lat`, `lng`) จากตาราง `locations` บน Supabase
+- แสดงคอลัมน์ **"ระยะห่างจาก TPP"** คำนวณด้วย OSRM Table API และเรียงลำดับจากใกล้ไปไกล
 - รองรับการดึงพิกัดอัตโนมัติ 2 วิธีโดยไม่ต้องพิมพ์ตัวเลขเอง:
   1. **ค้นหาชื่อสถานที่** ผ่าน OpenStreetMap Nominatim API (`nominatim.openstreetmap.org`, `countrycodes=th`)
-  2. **วางลิงก์ Google Maps** เพื่อแยกพิกัด `lat`, `lng` อัตโนมัติด้วย Regex (`@lat,lng`, `?q=lat,lng`, `!3dlat!4dlng`)
+  2. **วางลิงก์ Google Maps** รองรับทั้งลิงก์สั้น (`maps.app.goo.gl`, `goo.gl/maps` ผ่าน `unshorten.me` / `allorigins`) และ URL เต็ม (`@lat,lng`, `?q=lat,lng`, `!3dlat!4dlng`, `/search/lat,lng`)
+
+### แท็บที่ 5: ตั้งค่าระบบ (Admin Settings - Phase 3)
+- จัดการ `staff_pin` และ `admin_pin` (ตัวเลข 4 หลัก)
+- เปิด/ปิดกฎบังคับถ่ายรูปหลักฐาน (`require_pod_photo`)
+- ตั้งค่า Telegram Bot (`telegram_enabled`, `telegram_bot_token`, `telegram_chat_id`, `telegram_notify_new_trip`, `telegram_notify_stop_done`) พร้อมปุ่มทดสอบส่งข้อความ และส่งแจ้งเตือนอัตโนมัติเมื่อเปิดรอบวิ่งใหม่ แทรกจุดแวะ หรือส่งงานสำเร็จ/จบรอบ
 
 ---
 
@@ -102,12 +122,13 @@
 - [x] สร้าง GitHub Actions Workflow (`.github/workflows/deploy.yml`) สำหรับ Deploy ขึ้น GitHub Pages
 - [x] ทดสอบ Build (`npm run build`) และ Deploy ออนไลน์
 
-### Phase 2: ส่วนเสริมในอนาคต (Future Enhancements)
-- [ ] **Proof of Delivery:** ให้แมสเซ็นเจอร์ถ่ายรูปสลิป/ใบรับเอกสารแนบในแต่ละจุดแวะ (ใช้ Supabase Storage)
-- [x] **Master Locations & OSRM Routing:** ตารางฐานข้อมูลสถานที่ประจำพร้อมพิกัด (`locations`: `name`, `lat`, `lng`), แท็บจัดการสถานที่ (รองรับค้นหาผ่าน Nominatim และแยกพิกัดจาก Google Maps URL), และคำนวณระยะทางบนถนนจริงอัตโนมัติด้วย OSRM API
-- [x] **Edit / Delete Trip:** เพิ่มปุ่มลบรอบวิ่ง (พร้อม Confirm) และปุ่ม `+ แทรกจุดแวะ` ในหน้าจอมือถือเพื่อแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที
+### Phase 2 & 3: ส่วนเสริมและระบบจัดการเต็มรูปแบบ
+- [x] **Proof of Delivery:** ให้แมสเซ็นเจอร์ถ่ายรูปสลิป/ใบรับเอกสารแนบในแต่ละจุดแวะ บีบอัดผ่าน Canvas และอัปโหลดขึ้น Supabase Storage (`pod-images`) พร้อม Lightbox ดูรูป
+- [x] **Master Locations & OSRM Routing:** ตารางฐานข้อมูลสถานที่ประจำพร้อมพิกัด (`locations`: `name`, `lat`, `lng`), แท็บจัดการสถานที่ (รองรับ Nominatim, Google Maps ลิงก์สั้น/เต็ม, เรียงลำดับจาก TPP), และคำนวณระยะทางบนถนนจริงอัตโนมัติด้วย OSRM API
+- [x] **Edit / Delete Trip:** เพิ่มปุ่มลบรอบวิ่ง (พร้อม Confirm) และปุ่ม `+ แทรกจุดแวะ` ในหน้าจอ Operations เพื่อแทรกงานด่วนต่อท้ายจุดแวะเดิมได้ทันที
+- [x] **Role-Based Home Portal & PIN Lock:** หน้าแรกแยกโหมด Messenger / Staff / Admin พร้อมแป้นพิมพ์ PIN 4 หลัก (`app_settings`) และ `sessionStorage`
+- [x] **Telegram Bot Notifications & Admin Settings:** หน้าตั้งค่าระบบสำหรับ Admin และแจ้งเตือนเข้ากลุ่ม Telegram เมื่อเปิดรอบ แทรกงาน หรือส่งงานสำเร็จ/จบรอบ
 - [ ] **Export Excel (.xlsx / .csv):** ส่งออกรายงานประจำวันหรือรายเดือนเพื่อใช้เบิกค่าน้ำมัน
-- [ ] **Notification:** แจ้งเตือนเข้ากลุ่ม Telegram เมื่อมีการสร้างรอบวิ่งใหม่หรือส่งงานเสร็จสิ้น
 
 ---
 
@@ -116,16 +137,25 @@
 tpp-messenger/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml        # Auto Deploy ขึ้น GitHub Pages
+│       └── deploy.yml              # Auto Deploy ขึ้น GitHub Pages
 ├── src/
-│   ├── App.jsx               # หน้าจอหลักและ Logic ทั้ง 3 แท็บ
-│   ├── index.css             # Tailwind CSS v4 (@import "tailwindcss";)
-│   ├── main.jsx              # Entry point
-│   └── supabaseClient.js     # การเชื่อมต่อ Supabase
+│   ├── components/
+│   │   ├── AdminSettingsTab.jsx    # หน้าตั้งค่าระบบและ Telegram (Admin)
+│   │   ├── HomePortal.jsx          # หน้าแรกเลือกบทบาท (Role Portal)
+│   │   ├── LocationsTab.jsx        # หน้าจัดการสถานที่และพิกัด (Admin)
+│   │   ├── PhotoLightboxModal.jsx  # Modal แสดงรูปหลักฐานขนาดใหญ่
+│   │   ├── PinKeypadModal.jsx      # แป้นพิมพ์รหัส PIN 4 หลัก
+│   │   └── PodUploadModal.jsx      # หน้าต่างถ่าย/บีบอัด/อัปโหลดรูป POD
+│   ├── utils/
+│   │   └── helpers.js              # ฟังก์ชันวันที่, OSRM, บีบอัดรูป, Telegram
+│   ├── App.jsx                     # คอนโทรลเลอร์หลัก, Role Routing และคิวงาน
+│   ├── index.css                   # Tailwind CSS v4 (@import "tailwindcss";)
+│   ├── main.jsx                    # Entry point
+│   └── supabaseClient.js           # การเชื่อมต่อ Supabase
 ├── index.html
 ├── package.json
-├── PROJECT_SPEC.md           # ไฟล์สเปกโปรเจกต์นี้
-└── vite.config.js            # ตั้งค่า base path และ plugins
+├── PROJECT_SPEC.md                 # ไฟล์สเปกโปรเจกต์นี้
+└── vite.config.js                  # ตั้งค่า base path และ plugins
 ```
 
 ---

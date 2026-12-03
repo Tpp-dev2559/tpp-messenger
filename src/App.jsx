@@ -3,18 +3,19 @@ import {
   AlertCircle,
   Building2,
   Calendar,
+  Camera,
   CheckCircle2,
+  ClipboardList,
   Clock,
-  ExternalLink,
-  Link2,
   Loader2,
+  LogOut,
   MapPin,
   Navigation,
   Plus,
   Printer,
   RefreshCw,
   Route,
-  Search,
+  Settings,
   Smartphone,
   Table2,
   Trash2,
@@ -23,256 +24,68 @@ import {
   X,
 } from 'lucide-react'
 import { supabase } from './supabaseClient'
+import HomePortal from './components/HomePortal'
+import PinKeypadModal from './components/PinKeypadModal'
+import PodUploadModal from './components/PodUploadModal'
+import PhotoLightboxModal from './components/PhotoLightboxModal'
+import AdminSettingsTab from './components/AdminSettingsTab'
+import LocationsTab from './components/LocationsTab'
+import {
+  createEmptyStop,
+  DEFAULT_APP_SETTINGS,
+  DEPARTMENT_SUGGESTIONS,
+  fetchOsrmDistancesFromOrigin,
+  fetchOsrmRoadDistanceKm,
+  findLocationByName,
+  formatCompletedAt,
+  formatThaiDate,
+  formatTimeHHMM,
+  getLocalTodayString,
+  hasValidCoordinates,
+  ROLE_META,
+  sendTelegramNotification,
+  STATUS_BADGES,
+} from './utils/helpers'
 
-function getLocalTodayString() {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+const ROLE_STORAGE_KEY = 'tpp_messenger_role'
 
-function formatTimeHHMM(timeStr) {
-  if (!timeStr) return '-'
-  return String(timeStr).slice(0, 5)
-}
-
-function formatCompletedAt(isoStr) {
-  if (!isoStr) return null
-  const date = new Date(isoStr)
-  if (Number.isNaN(date.getTime())) return null
-  return date.toLocaleTimeString('th-TH', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function formatThaiDate(dateStr) {
-  if (!dateStr) return '-'
-  const [y, m, d] = dateStr.split('-').map(Number)
-  if (!y || !m || !d) return dateStr
-  const date = new Date(y, m - 1, d)
-  return date.toLocaleDateString('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-}
-
-function createEmptyStop(origin = 'TPP') {
-  return {
-    localId: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-    department: '',
-    task_detail: '',
-    origin,
-    destination: '',
-    distance_km: '',
-    due_time: '',
-  }
-}
-
-function hasValidCoordinates(loc) {
-  if (!loc) return false
-  const lat = Number(loc.lat)
-  const lng = Number(loc.lng)
-  return (
-    loc.lat !== null &&
-    loc.lat !== undefined &&
-    loc.lng !== null &&
-    loc.lng !== undefined &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
-  )
-}
-
-function findLocationByName(name, locationsList) {
-  const normalized = (name || '').trim().toLowerCase()
-  if (!normalized) return null
-  return (
-    locationsList.find((loc) => (loc.name || '').trim().toLowerCase() === normalized) ||
-    null
-  )
-}
-
-function isShortGoogleMapsUrl(url) {
-  return /(?:maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url || '')
-}
-
-async function expandGoogleMapsUrl(shortUrl) {
-  const cleanUrl = shortUrl.trim()
-
-  // Primary: unshorten.me JSON API
+function getInitialStoredRole() {
   try {
-    const res = await fetch(`https://unshorten.me/json/${encodeURIComponent(cleanUrl)}`)
-    if (res.ok) {
-      const data = await res.json()
-      if (data?.success && data?.resolved_url) {
-        return { resolvedUrl: data.resolved_url, htmlContent: '' }
-      }
+    const saved = sessionStorage.getItem(ROLE_STORAGE_KEY)
+    if (saved === 'messenger' || saved === 'staff' || saved === 'admin') {
+      return saved
     }
   } catch {
-    // Fall through to AllOrigins fallback
+    // Ignore storage access errors
   }
-
-  // Fallback: AllOrigins proxy (returns final URL in status.url and page HTML in contents)
-  const fallbackRes = await fetch(
-    `https://api.allorigins.win/get?url=${encodeURIComponent(cleanUrl)}`,
-  )
-  if (!fallbackRes.ok) {
-    throw new Error(`ไม่สามารถขยายลิงก์สั้นได้ (HTTP ${fallbackRes.status})`)
-  }
-  const fallbackData = await fallbackRes.json()
-  const resolvedUrl = fallbackData?.status?.url || ''
-  const htmlContent = fallbackData?.contents || ''
-
-  if (!resolvedUrl && !htmlContent) {
-    throw new Error('ไม่สามารถขยายลิงก์สั้นได้')
-  }
-
-  return { resolvedUrl, htmlContent }
-}
-
-function parseGoogleMapsUrl(rawUrl) {
-  if (!rawUrl || !rawUrl.trim()) return null
-  let decoded = rawUrl.trim()
-  try {
-    decoded = decodeURIComponent(decoded)
-  } catch {
-    // Use rawUrl as-is if URL decoding fails
-  }
-
-  // Prefer exact pin coordinates (!3d...!4d...) over viewport center (@...)
-  const pinMatch = decoded.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
-  if (pinMatch) {
-    return { lat: pinMatch[1], lng: pinMatch[2] }
-  }
-
-  const atMatch = decoded.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/)
-  if (atMatch) {
-    return { lat: atMatch[1], lng: atMatch[2] }
-  }
-
-  const queryMatch = decoded.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/)
-  if (queryMatch) {
-    return { lat: queryMatch[1], lng: queryMatch[2] }
-  }
-
-  const searchMatch = decoded.match(/\/search\/(-?\d+\.\d+),\+?(-?\d+\.\d+)/)
-  if (searchMatch) {
-    return { lat: searchMatch[1], lng: searchMatch[2] }
-  }
-
   return null
 }
 
-async function fetchOsrmRoadDistanceKm(originLoc, destLoc) {
-  if (
-    Number(originLoc.lat) === Number(destLoc.lat) &&
-    Number(originLoc.lng) === Number(destLoc.lng)
-  ) {
-    return '0.0'
-  }
-  const url = `https://router.project-osrm.org/route/v1/driving/${originLoc.lng},${originLoc.lat};${destLoc.lng},${destLoc.lat}?overview=false`
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`OSRM HTTP ${response.status}`)
-  }
-  const data = await response.json()
-  if (data.code !== 'Ok' || !data.routes || data.routes.length === 0) {
-    throw new Error('ไม่พบเส้นทางจาก OSRM')
-  }
-  return (data.routes[0].distance / 1000).toFixed(1)
-}
-
-async function fetchOsrmDistancesFromOrigin(originLoc, targetLocs) {
-  const validTargets = targetLocs.filter(hasValidCoordinates)
-  const distanceMap = {}
-  if (!hasValidCoordinates(originLoc) || validTargets.length === 0) {
-    return distanceMap
-  }
-
-  const allPoints = [originLoc, ...validTargets]
-  const coords = allPoints
-    .map((loc) => `${Number(loc.lng)},${Number(loc.lat)}`)
-    .join(';')
-
-  const url = `https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance`
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`OSRM Table HTTP ${response.status}`)
-  }
-  const data = await response.json()
-  if (data.code !== 'Ok' || !Array.isArray(data.distances?.[0])) {
-    throw new Error('ไม่สามารถคำนวณระยะทางจาก OSRM Table API ได้')
-  }
-
-  const rowDistances = data.distances[0]
-  validTargets.forEach((loc, idx) => {
-    const meters = rowDistances[idx + 1]
-    if (meters !== null && meters !== undefined && Number.isFinite(Number(meters))) {
-      distanceMap[loc.id] = Number((Number(meters) / 1000).toFixed(1))
-    }
-  })
-
-  return distanceMap
-}
-
-const DEPARTMENT_SUGGESTIONS = [
-  'บัญชีและการเงิน',
-  'ฝ่ายขาย',
-  'จัดซื้อ',
-  'ทรัพยากรบุคคล (HR)',
-  'คลังสินค้า / จัดส่ง',
-  'ธุรการ',
-  'ผู้บริหาร',
-]
-
-const STATUS_BADGES = {
-  completed: {
-    label: 'เสร็จแล้ว',
-    className: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  },
-  in_progress: {
-    label: 'กำลังดำเนินการ',
-    className: 'bg-amber-100 text-amber-800 border-amber-200',
-  },
-  pending: {
-    label: 'รอดำเนินการ',
-    className: 'bg-slate-100 text-slate-700 border-slate-200',
-  },
-}
-
 export default function App() {
-  const [activeTab, setActiveTab] = useState('mobile')
+  // App settings & role state (Phase 3)
+  const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS)
+  const [loadingSettings, setLoadingSettings] = useState(true)
+  const [userRole, setUserRole] = useState(getInitialStoredRole)
+  const [pendingRoleForPin, setPendingRoleForPin] = useState(null)
+
+  const [activeTab, setActiveTab] = useState('operations')
   const [selectedDate, setSelectedDate] = useState(getLocalTodayString)
   const [trips, setTrips] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
-  const [updatingStopId, setUpdatingStopId] = useState(null)
   const [deletingTripId, setDeletingTripId] = useState(null)
+
+  // POD modal & Lightbox preview state
+  const [podTarget, setPodTarget] = useState(null)
+  const [previewPhoto, setPreviewPhoto] = useState(null)
 
   // Locations state (Coordinate-based)
   const [locations, setLocations] = useState([])
   const [loadingLocations, setLoadingLocations] = useState(true)
   const [tppDistances, setTppDistances] = useState({})
   const [loadingTppDistances, setLoadingTppDistances] = useState(false)
-  const [newLocationName, setNewLocationName] = useState('')
-  const [newLocationLat, setNewLocationLat] = useState('')
-  const [newLocationLng, setNewLocationLng] = useState('')
-  const [savingLocation, setSavingLocation] = useState(false)
-  const [deletingLocationId, setDeletingLocationId] = useState(null)
-  const [locationFeedback, setLocationFeedback] = useState({ type: '', text: '' })
 
-  // Nominatim search & Google Maps URL parser state
-  const [placeQuery, setPlaceQuery] = useState('')
-  const [searchingPlace, setSearchingPlace] = useState(false)
-  const [placeResults, setPlaceResults] = useState([])
-  const [mapsUrlInput, setMapsUrlInput] = useState('')
-  const [mapsUrlStatus, setMapsUrlStatus] = useState({ type: '', text: '' })
-  const [resolvingMapsUrl, setResolvingMapsUrl] = useState(false)
-  const mapsUrlSeqRef = useRef(0)
-
-  // Inline insert-stop state for Mobile View
+  // Inline insert-stop state (Staff/Admin)
   const [insertStopTripId, setInsertStopTripId] = useState(null)
   const [insertStopForm, setInsertStopForm] = useState(() => createEmptyStop('TPP'))
   const [insertingStop, setInsertingStop] = useState(false)
@@ -287,8 +100,27 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false)
   const [formFeedback, setFormFeedback] = useState({ type: '', text: '' })
 
-  // Request sequence counters to avoid stale OSRM responses overwriting newer edits
   const osrmSeqRef = useRef({})
+
+  const fetchAppSettings = useCallback(async () => {
+    setLoadingSettings(true)
+    try {
+      const { data, error } = await supabase.from('app_settings').select('key, value')
+      if (error) throw error
+
+      const merged = { ...DEFAULT_APP_SETTINGS }
+      for (const row of data || []) {
+        if (row.key) {
+          merged[row.key] = row.value ?? ''
+        }
+      }
+      setAppSettings(merged)
+    } catch (err) {
+      console.warn('Could not load app_settings, using defaults:', err)
+    } finally {
+      setLoadingSettings(false)
+    }
+  }, [])
 
   const fetchTrips = useCallback(async (dateValue) => {
     setLoading(true)
@@ -334,12 +166,15 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    fetchTrips(selectedDate)
-  }, [selectedDate, fetchTrips])
+    fetchAppSettings()
+    fetchLocations()
+  }, [fetchAppSettings, fetchLocations])
 
   useEffect(() => {
-    fetchLocations()
-  }, [fetchLocations])
+    if (userRole) {
+      fetchTrips(selectedDate)
+    }
+  }, [userRole, selectedDate, fetchTrips])
 
   useEffect(() => {
     let cancelled = false
@@ -377,7 +212,6 @@ export default function App() {
     }
 
     loadDistancesFromTpp()
-
     return () => {
       cancelled = true
     }
@@ -437,6 +271,52 @@ export default function App() {
     }
   }, [trips])
 
+  function enterRole(role) {
+    setUserRole(role)
+    setActiveTab('operations')
+    try {
+      sessionStorage.setItem(ROLE_STORAGE_KEY, role)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function handleSelectPortalRole(role) {
+    if (role === 'messenger') {
+      enterRole('messenger')
+      return
+    }
+    setPendingRoleForPin(role)
+  }
+
+  function handleVerifyPin(targetRole, enteredPin) {
+    const isStaffValid =
+      enteredPin === appSettings.staff_pin || enteredPin === appSettings.admin_pin
+    const isAdminValid = enteredPin === appSettings.admin_pin
+
+    const valid = targetRole === 'admin' ? isAdminValid : isStaffValid
+    if (!valid) return false
+
+    setPendingRoleForPin(null)
+    enterRole(targetRole)
+    return true
+  }
+
+  function handleExitRole() {
+    setUserRole(null)
+    setActiveTab('operations')
+    setInsertStopTripId(null)
+    setPodTarget(null)
+    try {
+      sessionStorage.removeItem(ROLE_STORAGE_KEY)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const canManageTrips = userRole === 'staff' || userRole === 'admin'
+  const isAdmin = userRole === 'admin'
+
   async function triggerOsrmForStop(localId, originName, destName) {
     const originLoc = findLocationByName(originName, locations)
     const destLoc = findLocationByName(destName, locations)
@@ -495,61 +375,101 @@ export default function App() {
     }
   }
 
-  async function handleCompleteStop(trip, stop) {
-    if (stop.status === 'completed' || updatingStopId) return
-    setUpdatingStopId(stop.id)
-    setErrorMessage('')
-
+  async function handleConfirmCompleteStop(trip, stop, photoUrl) {
     const completedAtIso = new Date().toISOString()
 
-    try {
-      const { error: stopError } = await supabase
-        .from('trip_stops')
-        .update({
-          status: 'completed',
-          completed_at: completedAtIso,
-        })
-        .eq('id', stop.id)
+    const updatePayload = {
+      status: 'completed',
+      completed_at: completedAtIso,
+      ...(photoUrl ? { photo_url: photoUrl } : {}),
+    }
 
-      if (stopError) throw stopError
+    const { error: stopError } = await supabase
+      .from('trip_stops')
+      .update(updatePayload)
+      .eq('id', stop.id)
 
-      const remainingIncomplete = trip.trip_stops.some(
-        (item) => item.id !== stop.id && item.status !== 'completed',
-      )
-      const nextTripStatus = remainingIncomplete ? 'in_progress' : 'completed'
+    if (stopError) throw stopError
 
-      if (trip.status !== nextTripStatus) {
-        const { error: tripError } = await supabase
-          .from('trips')
-          .update({ status: nextTripStatus })
-          .eq('id', trip.id)
+    const remainingIncomplete = trip.trip_stops.some(
+      (item) => item.id !== stop.id && item.status !== 'completed',
+    )
+    const nextTripStatus = remainingIncomplete ? 'in_progress' : 'completed'
 
-        if (tripError) throw tripError
+    if (trip.status !== nextTripStatus) {
+      const { error: tripError } = await supabase
+        .from('trips')
+        .update({ status: nextTripStatus })
+        .eq('id', trip.id)
+
+      if (tripError) throw tripError
+    }
+
+    setTrips((prev) =>
+      prev.map((t) => {
+        if (t.id !== trip.id) return t
+        return {
+          ...t,
+          status: nextTripStatus,
+          trip_stops: t.trip_stops.map((s) =>
+            s.id === stop.id
+              ? {
+                  ...s,
+                  status: 'completed',
+                  completed_at: completedAtIso,
+                  photo_url: photoUrl || s.photo_url,
+                }
+              : s,
+          ),
+        }
+      }),
+    )
+
+    setPodTarget(null)
+
+    // Send Telegram notification if enabled
+    if (
+      appSettings.telegram_enabled === 'true' &&
+      appSettings.telegram_notify_stop_done === 'true'
+    ) {
+      const doneCount =
+        trip.trip_stops.filter((s) => s.status === 'completed' || s.id === stop.id)
+          .length
+      const totalCount = trip.trip_stops.length
+      const doneTime = formatCompletedAt(completedAtIso) || '-'
+      const lines = [
+        `✅ ส่งงานสำเร็จ (จุดที่ ${stop.stop_order}/${totalCount})`,
+        `📅 วันที่: ${formatThaiDate(trip.trip_date)} | รอบออก: ${formatTimeHHMM(
+          trip.departure_time,
+        )} น.`,
+        `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
+        `🏢 แผนก: ${stop.department}`,
+        `📦 งาน: ${stop.task_detail}`,
+        `📍 เส้นทาง: ${stop.origin} ➔ ${stop.destination} (${Number(
+          stop.distance_km,
+        ).toFixed(1)} km)`,
+        `⏰ เวลาเสร็จจริง: ${doneTime} น.`,
+      ]
+      if (photoUrl) {
+        lines.push(`📸 รูปหลักฐาน: ${photoUrl}`)
       }
-
-      setTrips((prev) =>
-        prev.map((t) => {
-          if (t.id !== trip.id) return t
-          return {
-            ...t,
-            status: nextTripStatus,
-            trip_stops: t.trip_stops.map((s) =>
-              s.id === stop.id
-                ? { ...s, status: 'completed', completed_at: completedAtIso }
-                : s,
-            ),
-          }
-        }),
-      )
-    } catch (err) {
-      setErrorMessage(err.message || 'ไม่สามารถอัปเดตสถานะงานได้')
-    } finally {
-      setUpdatingStopId(null)
+      if (!remainingIncomplete) {
+        const totalTripKm = trip.trip_stops.reduce(
+          (sum, s) => sum + (Number(s.distance_km) || 0),
+          0,
+        )
+        lines.push(
+          `🏁 ปิดรอบวิ่งเรียบร้อยแล้ว! (${doneCount}/${totalCount} จุด | รวม ${totalTripKm.toFixed(
+            1,
+          )} km)`,
+        )
+      }
+      sendTelegramNotification(appSettings, lines.join('\n'))
     }
   }
 
   async function handleDeleteTrip(trip) {
-    if (deletingTripId) return
+    if (!canManageTrips || deletingTripId) return
     const confirmed = window.confirm(
       `ยืนยันลบรอบวิ่งเวลา ${formatTimeHHMM(trip.departure_time)} น. (${trip.messenger_name || 'ไม่ระบุชื่อ'}) และจุดแวะทั้งหมด ${trip.trip_stops.length} จุด ใช่หรือไม่?`,
     )
@@ -670,6 +590,27 @@ export default function App() {
 
       setInsertStopTripId(null)
       setInsertStopForm(createEmptyStop('TPP'))
+
+      // Telegram notification for urgent inserted stop
+      if (
+        appSettings.telegram_enabled === 'true' &&
+        appSettings.telegram_notify_new_trip === 'true'
+      ) {
+        const lines = [
+          `⚡ แทรกจุดแวะด่วน (จุดที่ ${insertedStop.stop_order})`,
+          `📅 วันที่: ${formatThaiDate(trip.trip_date)} | รอบออก: ${formatTimeHHMM(
+            trip.departure_time,
+          )} น.`,
+          `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
+          `🏢 แผนก: ${insertedStop.department}`,
+          `📦 งาน: ${insertedStop.task_detail}`,
+          `📍 เส้นทาง: ${insertedStop.origin} ➔ ${insertedStop.destination} (${Number(
+            insertedStop.distance_km,
+          ).toFixed(1)} km)`,
+          `⏱️ กำหนดเสร็จ: ${formatTimeHHMM(insertedStop.due_time)} น.`,
+        ]
+        sendTelegramNotification(appSettings, lines.join('\n'))
+      }
     } catch (err) {
       setErrorMessage(err.message || 'ไม่สามารถแทรกจุดแวะใหม่ได้')
     } finally {
@@ -808,6 +749,32 @@ export default function App() {
       } else {
         setSelectedDate(tripDate)
       }
+
+      // Send Telegram notification for new trip
+      if (
+        appSettings.telegram_enabled === 'true' &&
+        appSettings.telegram_notify_new_trip === 'true'
+      ) {
+        const totalKm = stopRows.reduce(
+          (sum, r) => sum + (Number(r.distance_km) || 0),
+          0,
+        )
+        const stopLines = stopRows.map(
+          (r) =>
+            `${r.stop_order}. [${r.department}] ${r.task_detail}\n    📍 ${r.origin} ➔ ${r.destination} (${r.distance_km.toFixed(
+              1,
+            )} km | เสร็จ ${r.due_time})`,
+        )
+        const lines = [
+          `🛵 เปิดรอบวิ่งงานใหม่`,
+          `📅 วันที่: ${formatThaiDate(tripDate)} | ออก: ${departureTime} น.`,
+          `👤 พนักงาน: ${messengerName.trim()}`,
+          `📏 ระยะทางรวม: ${totalKm.toFixed(1)} km (${stopRows.length} จุดแวะ)`,
+          '',
+          ...stopLines,
+        ]
+        sendTelegramNotification(appSettings, lines.join('\n'))
+      }
     } catch (err) {
       setFormFeedback({
         type: 'error',
@@ -818,229 +785,26 @@ export default function App() {
     }
   }
 
-  async function handleSearchNominatim() {
-    const query = placeQuery.trim()
-    if (!query) return
-    setSearchingPlace(true)
-    setLocationFeedback({ type: '', text: '' })
-    setPlaceResults([])
-
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-        query,
-      )}&countrycodes=th&limit=5`
-      const response = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-        },
-      })
-      if (!response.ok) throw new Error(`Nominatim HTTP ${response.status}`)
-      const data = await response.json()
-      setPlaceResults(Array.isArray(data) ? data : [])
-      if (!data || data.length === 0) {
-        setLocationFeedback({
-          type: 'error',
-          text: `ไม่พบสถานที่สำหรับคำค้น "${query}" ลองระบุชื่อให้ละเอียดขึ้นหรือวางลิงก์ Google Maps แทน`,
-        })
-      }
-    } catch (err) {
-      setLocationFeedback({
-        type: 'error',
-        text: err.message || 'ไม่สามารถค้นหาพิกัดจาก OpenStreetMap Nominatim ได้',
-      })
-    } finally {
-      setSearchingPlace(false)
-    }
-  }
-
-  function handleSelectNominatimResult(item) {
-    const parsedLat = Number(item.lat)
-    const parsedLng = Number(item.lon)
-    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
-      setNewLocationLat(parsedLat.toFixed(6))
-      setNewLocationLng(parsedLng.toFixed(6))
-    }
-    if (!newLocationName.trim()) {
-      const shortName = item.name || (item.display_name || '').split(',')[0] || ''
-      setNewLocationName(shortName.trim())
-    }
-    setPlaceResults([])
-    setLocationFeedback({
-      type: 'success',
-      text: `ดึงพิกัดจากผลการค้นหาแล้ว (${parsedLat.toFixed(4)}, ${parsedLng.toFixed(4)})`,
-    })
-  }
-
-  async function handleGoogleMapsUrlChange(value) {
-    setMapsUrlInput(value)
-    const seq = ++mapsUrlSeqRef.current
-    const trimmed = value.trim()
-
-    if (!trimmed) {
-      setResolvingMapsUrl(false)
-      setMapsUrlStatus({ type: '', text: '' })
-      return
-    }
-
-    // Try direct coordinate extraction first
-    const directCoords = parseGoogleMapsUrl(trimmed)
-    if (directCoords) {
-      const latFormatted = Number(directCoords.lat).toFixed(6)
-      const lngFormatted = Number(directCoords.lng).toFixed(6)
-      setNewLocationLat(latFormatted)
-      setNewLocationLng(lngFormatted)
-      setResolvingMapsUrl(false)
-      setMapsUrlStatus({
-        type: 'success',
-        text: `ดึงพิกัดสำเร็จ: ${latFormatted}, ${lngFormatted}`,
-      })
-      return
-    }
-
-    // If it's a short Google Maps URL, expand it first
-    if (isShortGoogleMapsUrl(trimmed)) {
-      setResolvingMapsUrl(true)
-      setMapsUrlStatus({ type: 'loading', text: 'กำลังดึงพิกัดจากลิงก์สั้น...' })
-
-      try {
-        const { resolvedUrl, htmlContent } = await expandGoogleMapsUrl(trimmed)
-        if (mapsUrlSeqRef.current !== seq) return
-
-        const coords =
-          parseGoogleMapsUrl(resolvedUrl) || parseGoogleMapsUrl(htmlContent)
-
-        if (coords) {
-          const latFormatted = Number(coords.lat).toFixed(6)
-          const lngFormatted = Number(coords.lng).toFixed(6)
-          setNewLocationLat(latFormatted)
-          setNewLocationLng(lngFormatted)
-          setMapsUrlStatus({
-            type: 'success',
-            text: `ดึงพิกัดจากลิงก์สั้นสำเร็จ: ${latFormatted}, ${lngFormatted}`,
-          })
-        } else {
-          setMapsUrlStatus({
-            type: 'error',
-            text: 'ขยายลิงก์สั้นได้แล้ว แต่ไม่พบพิกัดใน URL ปลายทาง กรุณาเปิดลิงก์ใน Google Maps แล้วคัดลอก URL เต็มหรือใช้ช่องค้นหาชื่อสถานที่แทน',
-          })
-        }
-      } catch (err) {
-        if (mapsUrlSeqRef.current !== seq) return
-        setMapsUrlStatus({
-          type: 'error',
-          text:
-            err.message ||
-            'ไม่สามารถดึงพิกัดจากลิงก์สั้นได้ กรุณาเปิดลิงก์ในเบราว์เซอร์แล้วคัดลอก URL เต็มที่มี @lat,lng',
-        })
-      } finally {
-        if (mapsUrlSeqRef.current === seq) {
-          setResolvingMapsUrl(false)
-        }
-      }
-      return
-    }
-
-    setResolvingMapsUrl(false)
-    setMapsUrlStatus({
-      type: 'error',
-      text: 'ไม่พบพิกัดใน URL นี้ (รองรับลิงก์สั้น maps.app.goo.gl, goo.gl/maps หรือ URL เต็มที่มี @lat,lng, ?q=lat,lng, !3dlat!4dlng, /search/lat,lng)',
-    })
-  }
-
-  async function handleCreateLocation(e) {
-    e.preventDefault()
-    setLocationFeedback({ type: '', text: '' })
-
-    const trimmedName = newLocationName.trim()
-    const latNum = Number(newLocationLat)
-    const lngNum = Number(newLocationLng)
-
-    if (
-      !trimmedName ||
-      newLocationLat === '' ||
-      newLocationLng === '' ||
-      !Number.isFinite(latNum) ||
-      !Number.isFinite(lngNum)
-    ) {
-      setLocationFeedback({
-        type: 'error',
-        text: 'กรุณากรอกชื่อสถานที่และดึงพิกัด Lat / Lng ให้ถูกต้องก่อนบันทึก',
-      })
-      return
-    }
-
-    setSavingLocation(true)
-    try {
-      const { data, error } = await supabase
-        .from('locations')
-        .insert({
-          name: trimmedName,
-          lat: latNum,
-          lng: lngNum,
-        })
-        .select()
-        .single()
-
-      if (error) throw error
-
-      setLocations((prev) =>
-        [...prev, data].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th')),
-      )
-      setNewLocationName('')
-      setNewLocationLat('')
-      setNewLocationLng('')
-      setPlaceQuery('')
-      setPlaceResults([])
-      setMapsUrlInput('')
-      setMapsUrlStatus({ type: '', text: '' })
-      setResolvingMapsUrl(false)
-      setLocationFeedback({
-        type: 'success',
-        text: `บันทึกสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
-          data.lng,
-        ).toFixed(4)}) เรียบร้อยแล้ว`,
-      })
-    } catch (err) {
-      setLocationFeedback({
-        type: 'error',
-        text: err.message || 'ไม่สามารถบันทึกสถานที่ได้',
-      })
-    } finally {
-      setSavingLocation(false)
-    }
-  }
-
-  async function handleDeleteLocation(location) {
-    if (deletingLocationId) return
-    const confirmed = window.confirm(
-      `ยืนยันลบสถานที่ "${location.name}" ออกจากรายการสถานที่ประจำใช่หรือไม่?`,
+  // Render Home Portal if no role selected yet
+  if (!userRole) {
+    return (
+      <>
+        <HomePortal
+          onSelectRole={handleSelectPortalRole}
+          loadingSettings={loadingSettings}
+        />
+        <PinKeypadModal
+          targetRole={pendingRoleForPin}
+          onVerify={handleVerifyPin}
+          onClose={() => setPendingRoleForPin(null)}
+        />
+      </>
     )
-    if (!confirmed) return
-
-    setDeletingLocationId(location.id)
-    setLocationFeedback({ type: '', text: '' })
-    try {
-      const { error } = await supabase
-        .from('locations')
-        .delete()
-        .eq('id', location.id)
-
-      if (error) throw error
-
-      setLocations((prev) => prev.filter((item) => item.id !== location.id))
-      setLocationFeedback({
-        type: 'success',
-        text: `ลบสถานที่ "${location.name}" เรียบร้อยแล้ว`,
-      })
-    } catch (err) {
-      setLocationFeedback({
-        type: 'error',
-        text: err.message || 'ไม่สามารถลบสถานที่ได้',
-      })
-    } finally {
-      setDeletingLocationId(null)
-    }
   }
+
+  const roleMeta = ROLE_META[userRole] || ROLE_META.messenger
+  const showOperationsView =
+    userRole === 'messenger' || activeTab === 'operations'
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -1066,80 +830,120 @@ export default function App() {
 
       {/* Top Navbar */}
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-              <Truck className="h-5 w-5" />
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+                <Truck className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                    TPP Messenger Tracking
+                  </h1>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${roleMeta.badgeClass}`}
+                  >
+                    {roleMeta.shortLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {userRole === 'messenger'
+                    ? 'โหมดพนักงานวิ่งงาน — กดส่งงานและแนบรูปหลักฐาน'
+                    : 'ระบบติดตามงานและคำนวณระยะทางพนักงานส่งเอกสาร'}
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                TPP Messenger Tracking
-              </h1>
-              <p className="text-xs text-slate-500">
-                ระบบติดตามงานและคำนวณระยะทางพนักงานส่งเอกสาร (OSRM)
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={handleExitRole}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-100"
+            >
+              <LogOut className="h-3.5 w-3.5 text-slate-500" />
+              <span>เปลี่ยนโหมด / หน้าแรก</span>
+            </button>
           </div>
 
-          <nav className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 sm:flex sm:flex-wrap sm:items-center">
-            <button
-              type="button"
-              onClick={() => setActiveTab('mobile')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === 'mobile'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Smartphone className="h-4 w-4 shrink-0" />
-              <span className="truncate">หน้าจอมือถือ (อัปเดตงาน)</span>
-            </button>
+          {/* Role-filtered Navigation Tabs (hidden for Messenger-only mode) */}
+          {canManageTrips && (
+            <nav className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 sm:flex sm:flex-wrap sm:items-center">
+              <button
+                type="button"
+                onClick={() => setActiveTab('operations')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === 'operations'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ClipboardList className="h-4 w-4 shrink-0" />
+                <span className="truncate">คิวงานวิ่ง (Operations)</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('report')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === 'report'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Table2 className="h-4 w-4 shrink-0" />
-              <span className="truncate">ตารางรายงานประจำวัน</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('add')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === 'add'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                <span className="truncate">เพิ่มรอบวิ่ง</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('add')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === 'add'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span className="truncate">เพิ่มรอบวิ่ง</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('report')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === 'report'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Table2 className="h-4 w-4 shrink-0" />
+                <span className="truncate">ตารางรายงานประจำวัน</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('locations')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === 'locations'
-                  ? 'bg-white text-blue-600 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Building2 className="h-4 w-4 shrink-0" />
-              <span className="truncate">จัดการสถานที่ (Locations)</span>
-            </button>
-          </nav>
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('locations')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                      activeTab === 'locations'
+                        ? 'bg-white text-blue-600 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Building2 className="h-4 w-4 shrink-0" />
+                    <span className="truncate">จัดการสถานที่ (Locations)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                      activeTab === 'settings'
+                        ? 'bg-white text-purple-700 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Settings className="h-4 w-4 shrink-0" />
+                    <span className="truncate">ตั้งค่าระบบ (Admin Settings)</span>
+                  </button>
+                </>
+              )}
+            </nav>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 print-container">
-        {/* Shared Date Filter & Summary Bar for Mobile and Report tabs */}
-        {(activeTab === 'mobile' || activeTab === 'report') && (
+        {/* Shared Date Filter & Summary Bar */}
+        {(showOperationsView || activeTab === 'report') && (
           <section className="no-print mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="flex flex-wrap items-center gap-3">
@@ -1206,9 +1010,18 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: Mobile View (Update Job) */}
-        {activeTab === 'mobile' && (
+        {/* VIEW 1: Messenger / Operations View */}
+        {showOperationsView && (
           <section className="mx-auto max-w-xl">
+            {userRole === 'messenger' && (
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/80 px-4 py-2.5 text-xs font-semibold text-blue-800">
+                <Smartphone className="h-4 w-4 shrink-0 text-blue-600" />
+                <span>
+                  หน้าจอสำหรับพนักงานวิ่งงาน — กดปุ่ม &quot;ส่งงาน / แนบหลักฐาน&quot; เมื่อถึงจุดหมาย
+                </span>
+              </div>
+            )}
+
             {loading ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-14 text-slate-500">
                 <Loader2 className="mb-2 h-7 w-7 animate-spin text-blue-600" />
@@ -1220,20 +1033,28 @@ export default function App() {
                 <p className="text-base font-semibold text-slate-700">
                   ยังไม่มีรอบวิ่งงานในวันที่ {formatThaiDate(selectedDate)}
                 </p>
-                <p className="mt-1 text-sm text-slate-500">
-                  เลือกวันที่อื่น หรือไปที่แท็บ &quot;เพิ่มรอบวิ่ง&quot; เพื่อสร้างงานใหม่
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTripDate(selectedDate)
-                    setActiveTab('add')
-                  }}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>เพิ่มรอบวิ่งใหม่</span>
-                </button>
+                {canManageTrips ? (
+                  <>
+                    <p className="mt-1 text-sm text-slate-500">
+                      เลือกวันที่อื่น หรือกดเพิ่มรอบวิ่งเพื่อสร้างคิวงานใหม่
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTripDate(selectedDate)
+                        setActiveTab('add')
+                      }}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>เพิ่มรอบวิ่งใหม่</span>
+                    </button>
+                  </>
+                ) : (
+                  <p className="mt-1 text-sm text-slate-500">
+                    กรุณาติดต่อเจ้าหน้าที่/ธุรการ หรือลองเลือกวันที่อื่น
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-5">
@@ -1273,20 +1094,22 @@ export default function App() {
                             >
                               {badge.label}
                             </span>
-                            <button
-                              type="button"
-                              disabled={isDeletingTrip}
-                              onClick={() => handleDeleteTrip(trip)}
-                              title="ลบรอบวิ่งนี้"
-                              className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
-                            >
-                              {isDeletingTrip ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-3.5 w-3.5" />
-                              )}
-                              <span>ลบรอบวิ่ง</span>
-                            </button>
+                            {canManageTrips && (
+                              <button
+                                type="button"
+                                disabled={isDeletingTrip}
+                                onClick={() => handleDeleteTrip(trip)}
+                                title="ลบรอบวิ่งนี้"
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
+                              >
+                                {isDeletingTrip ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                                <span>ลบรอบวิ่ง</span>
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -1310,7 +1133,6 @@ export default function App() {
                       <div className="divide-y divide-slate-100">
                         {trip.trip_stops.map((stop) => {
                           const isDone = stop.status === 'completed'
-                          const isUpdating = updatingStopId === stop.id
                           const doneTime = formatCompletedAt(stop.completed_at)
 
                           return (
@@ -1364,31 +1186,45 @@ export default function App() {
 
                               <div className="mt-3">
                                 {isDone ? (
-                                  <div className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-100/80 px-4 py-2.5 text-sm font-semibold text-emerald-800">
-                                    <CheckCircle2 className="h-4 w-4" />
-                                    <span>
-                                      ส่งงานเรียบร้อยแล้ว
-                                      {doneTime ? ` (${doneTime} น.)` : ''}
-                                    </span>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-100/80 px-3.5 py-2.5 text-sm font-semibold text-emerald-800">
+                                    <div className="flex items-center gap-2">
+                                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                      <span>
+                                        ส่งงานเรียบร้อยแล้ว
+                                        {doneTime ? ` (${doneTime} น.)` : ''}
+                                      </span>
+                                    </div>
+
+                                    {stop.photo_url && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewPhoto({
+                                            url: stop.photo_url,
+                                            title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
+                                            subtitle: `${stop.department} • ${stop.task_detail}`,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+                                      >
+                                        <img
+                                          src={stop.photo_url}
+                                          alt="POD thumbnail"
+                                          className="h-5 w-5 rounded object-cover"
+                                        />
+                                        <Camera className="h-3.5 w-3.5" />
+                                        <span>ดูรูปหลักฐาน</span>
+                                      </button>
+                                    )}
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
-                                    disabled={isUpdating}
-                                    onClick={() => handleCompleteStop(trip, stop)}
-                                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.99] disabled:opacity-60"
+                                    onClick={() => setPodTarget({ trip, stop })}
+                                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.99]"
                                   >
-                                    {isUpdating ? (
-                                      <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                        <span>กำลังบันทึก...</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <CheckCircle2 className="h-4 w-4" />
-                                        <span>กดส่งงาน / เสร็จแล้ว</span>
-                                      </>
-                                    )}
+                                    <Camera className="h-4 w-4" />
+                                    <span>ส่งงาน / แนบหลักฐาน</span>
                                   </button>
                                 )}
                               </div>
@@ -1397,174 +1233,176 @@ export default function App() {
                         })}
                       </div>
 
-                      {/* Insert Urgent Stop Footer */}
-                      <div className="border-t border-slate-100 bg-slate-50/80 p-3.5">
-                        {!isInsertOpen ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenInsertStop(trip)}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-50"
-                          >
-                            <Plus className="h-4 w-4" />
-                            <span>แทรกจุดแวะ</span>
-                          </button>
-                        ) : (
-                          <form
-                            onSubmit={(e) => handleSubmitInsertStop(e, trip)}
-                            className="space-y-3 rounded-xl border border-blue-200 bg-white p-3.5 shadow-xs"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-bold text-blue-800">
-                                แทรกจุดแวะด่วน (จุดที่ {trip.trip_stops.length + 1})
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setInsertStopTripId(null)}
-                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  แผนกผู้ขอใช้บริการ *
-                                </label>
-                                <input
-                                  type="text"
-                                  list="department-suggestions"
-                                  required
-                                  value={insertStopForm.department}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('department', e.target.value)
-                                  }
-                                  placeholder="เช่น ฝ่ายขาย"
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
+                      {/* Insert Urgent Stop Footer (Staff/Admin only) */}
+                      {canManageTrips && (
+                        <div className="border-t border-slate-100 bg-slate-50/80 p-3.5">
+                          {!isInsertOpen ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenInsertStop(trip)}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-50"
+                            >
+                              <Plus className="h-4 w-4" />
+                              <span>+ แทรกจุดแวะ</span>
+                            </button>
+                          ) : (
+                            <form
+                              onSubmit={(e) => handleSubmitInsertStop(e, trip)}
+                              className="space-y-3 rounded-xl border border-blue-200 bg-white p-3.5 shadow-xs"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-sm font-bold text-blue-800">
+                                  แทรกจุดแวะด่วน (จุดที่ {trip.trip_stops.length + 1})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setInsertStopTripId(null)}
+                                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
                               </div>
 
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  กำหนดเสร็จ *
-                                </label>
-                                <input
-                                  type="time"
-                                  required
-                                  value={insertStopForm.due_time}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('due_time', e.target.value)
-                                  }
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
-                              </div>
-
-                              <div className="sm:col-span-2">
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  รายละเอียดงาน *
-                                </label>
-                                <input
-                                  type="text"
-                                  required
-                                  value={insertStopForm.task_detail}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('task_detail', e.target.value)
-                                  }
-                                  placeholder="เช่น ส่งเช็คด่วน"
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  จุดเริ่มต้น (Origin) *
-                                </label>
-                                <input
-                                  type="text"
-                                  list="locations-list"
-                                  required
-                                  value={insertStopForm.origin}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('origin', e.target.value)
-                                  }
-                                  placeholder="เลือกหรือพิมพ์สถานที่"
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  จุดหมายปลายทาง (Destination) *
-                                </label>
-                                <input
-                                  type="text"
-                                  list="locations-list"
-                                  required
-                                  value={insertStopForm.destination}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('destination', e.target.value)
-                                  }
-                                  placeholder="เลือกหรือพิมพ์สถานที่"
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
-                              </div>
-
-                              <div className="sm:col-span-2">
-                                <div className="mb-1 flex items-center justify-between">
-                                  <label className="text-xs font-semibold text-slate-600">
-                                    ระยะทาง (km) *
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                <div>
+                                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                    แผนกผู้ขอใช้บริการ *
                                   </label>
-                                  {calculatingInsertOsrm && (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600">
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                      กำลังคำนวณเส้นทาง OSRM...
-                                    </span>
-                                  )}
+                                  <input
+                                    type="text"
+                                    list="department-suggestions"
+                                    required
+                                    value={insertStopForm.department}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('department', e.target.value)
+                                    }
+                                    placeholder="เช่น ฝ่ายขาย"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
                                 </div>
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0"
-                                  required
-                                  value={insertStopForm.distance_km}
-                                  onChange={(e) =>
-                                    handleInsertStopFieldChange('distance_km', e.target.value)
-                                  }
-                                  placeholder="2.5"
-                                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                                />
-                              </div>
-                            </div>
 
-                            <div className="flex justify-end gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => setInsertStopTripId(null)}
-                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                ยกเลิก
-                              </button>
-                              <button
-                                type="submit"
-                                disabled={insertingStop}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
-                              >
-                                {insertingStop ? (
-                                  <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    <span>กำลังบันทึก...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    <span>บันทึกจุดแวะ</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </div>
+                                <div>
+                                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                    กำหนดเสร็จ *
+                                  </label>
+                                  <input
+                                    type="time"
+                                    required
+                                    value={insertStopForm.due_time}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('due_time', e.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-2">
+                                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                    รายละเอียดงาน *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={insertStopForm.task_detail}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('task_detail', e.target.value)
+                                    }
+                                    placeholder="เช่น ส่งเช็คด่วน"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                    จุดเริ่มต้น (Origin) *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    list="locations-list"
+                                    required
+                                    value={insertStopForm.origin}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('origin', e.target.value)
+                                    }
+                                    placeholder="เลือกหรือพิมพ์สถานที่"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                    จุดหมายปลายทาง (Destination) *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    list="locations-list"
+                                    required
+                                    value={insertStopForm.destination}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('destination', e.target.value)
+                                    }
+                                    placeholder="เลือกหรือพิมพ์สถานที่"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-2">
+                                  <div className="mb-1 flex items-center justify-between">
+                                    <label className="text-xs font-semibold text-slate-600">
+                                      ระยะทาง (km) *
+                                    </label>
+                                    {calculatingInsertOsrm && (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600">
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                        กำลังคำนวณเส้นทาง OSRM...
+                                      </span>
+                                    )}
+                                  </div>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    required
+                                    value={insertStopForm.distance_km}
+                                    onChange={(e) =>
+                                      handleInsertStopFieldChange('distance_km', e.target.value)
+                                    }
+                                    placeholder="2.5"
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setInsertStopTripId(null)}
+                                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  ยกเลิก
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={insertingStop}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                                >
+                                  {insertingStop ? (
+                                    <>
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      <span>กำลังบันทึก...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      <span>บันทึกจุดแวะ</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )
                 })}
@@ -1573,8 +1411,8 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 2: Daily Report Table */}
-        {activeTab === 'report' && (
+        {/* VIEW 2: Daily Report Table (Staff/Admin) */}
+        {canManageTrips && activeTab === 'report' && (
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 print-container">
             <div className="mb-4 flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1712,9 +1550,32 @@ export default function App() {
                             </td>
                             <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap">
                               {isDone ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                                  เสร็จแล้ว{completedTime ? ` (${completedTime})` : ''}
-                                </span>
+                                <div className="inline-flex flex-col items-center gap-1">
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                                    เสร็จแล้ว{completedTime ? ` (${completedTime})` : ''}
+                                  </span>
+                                  {stop.photo_url && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewPhoto({
+                                          url: stop.photo_url,
+                                          title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
+                                          subtitle: `${stop.department} • ${stop.task_detail}`,
+                                        })
+                                      }
+                                      className="no-print inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                                    >
+                                      <img
+                                        src={stop.photo_url}
+                                        alt="POD"
+                                        className="h-4 w-4 rounded object-cover"
+                                      />
+                                      <Camera className="h-3 w-3" />
+                                      <span>หลักฐาน</span>
+                                    </button>
+                                  )}
+                                </div>
                               ) : (
                                 <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
                                   รอดำเนินการ
@@ -1749,8 +1610,8 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 3: Add Trip Form */}
-        {activeTab === 'add' && (
+        {/* VIEW 3: Add Trip Form (Staff/Admin) */}
+        {canManageTrips && activeTab === 'add' && (
           <section className="mx-auto max-w-4xl">
             <form
               onSubmit={handleCreateTrip}
@@ -1777,10 +1638,10 @@ export default function App() {
                   {formFeedback.type === 'success' && (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('mobile')}
+                      onClick={() => setActiveTab('operations')}
                       className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
-                      ดูหน้าจอมือถือ
+                      ดูคิวงานวิ่ง
                     </button>
                   )}
                 </div>
@@ -2035,335 +1896,48 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 4: Coordinate-based Locations Management */}
-        {activeTab === 'locations' && (
-          <section className="mx-auto max-w-4xl space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    จัดการสถานที่ (Locations) และพิกัดแผนที่
-                  </h2>
-                  <p className="mt-0.5 text-sm text-slate-500">
-                    เพิ่มสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการค้นหาชื่อสถานที่ หรือวางลิงก์ Google Maps เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={fetchLocations}
-                  disabled={loadingLocations}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingLocations ? 'animate-spin' : ''}`} />
-                  <span>รีเฟรช</span>
-                </button>
-              </div>
+        {/* VIEW 4: Locations Tab (Admin only) */}
+        {isAdmin && activeTab === 'locations' && (
+          <LocationsTab
+            sortedLocations={sortedLocations}
+            loadingLocations={loadingLocations}
+            loadingTppDistances={loadingTppDistances}
+            onRefresh={fetchLocations}
+            onLocationAdded={(loc) =>
+              setLocations((prev) =>
+                [...prev, loc].sort((a, b) =>
+                  (a.name || '').localeCompare(b.name || '', 'th'),
+                ),
+              )
+            }
+            onLocationDeleted={(id) =>
+              setLocations((prev) => prev.filter((item) => item.id !== id))
+            }
+          />
+        )}
 
-              {locationFeedback.text && (
-                <div
-                  className={`mb-5 rounded-xl border px-4 py-3 text-sm font-medium ${
-                    locationFeedback.type === 'success'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                      : 'border-red-200 bg-red-50 text-red-700'
-                  }`}
-                >
-                  {locationFeedback.text}
-                </div>
-              )}
-
-              {/* Two Coordinate Extraction Helpers */}
-              <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {/* Method A: Nominatim Search */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                    <Search className="h-3.5 w-3.5 text-blue-600" />
-                    <span>วิธีที่ 1: ค้นหาชื่อสถานที่ (OpenStreetMap Nominatim)</span>
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={placeQuery}
-                      onChange={(e) => setPlaceQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          handleSearchNominatim()
-                        }
-                      }}
-                      placeholder="เช่น ธนาคารกรุงเทพ บางพลี, ไปรษณีย์ บางพลี"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={searchingPlace || !placeQuery.trim()}
-                      onClick={handleSearchNominatim}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
-                    >
-                      {searchingPlace ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Search className="h-3.5 w-3.5" />
-                      )}
-                      <span>ค้นหาพิกัด</span>
-                    </button>
-                  </div>
-
-                  {placeResults.length > 0 && (
-                    <ul className="mt-2.5 max-h-52 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                      {placeResults.map((item) => (
-                        <li key={item.place_id}>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectNominatimResult(item)}
-                            className="flex w-full items-start justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-blue-50"
-                          >
-                            <div className="min-w-0">
-                              <div className="truncate text-xs font-semibold text-slate-900">
-                                {item.name || item.display_name?.split(',')[0]}
-                              </div>
-                              <div className="line-clamp-2 text-[11px] text-slate-500">
-                                {item.display_name}
-                              </div>
-                            </div>
-                            <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
-                              {Number(item.lat).toFixed(4)}, {Number(item.lon).toFixed(4)}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Method B: Google Maps URL Parser */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                    <Link2 className="h-3.5 w-3.5 text-blue-600" />
-                    <span>วิธีที่ 2: วางลิงก์ Google Maps (ดึง Lat/Lng อัตโนมัติ)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={mapsUrlInput}
-                    onChange={(e) => handleGoogleMapsUrlChange(e.target.value)}
-                    placeholder="วางลิงก์สั้น maps.app.goo.gl/... หรือ URL เต็มของ Google Maps"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                  />
-                  {resolvingMapsUrl ? (
-                    <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>กำลังดึงพิกัดจากลิงก์สั้น...</span>
-                    </p>
-                  ) : mapsUrlStatus.text ? (
-                    <p
-                      className={`mt-2 text-xs font-medium ${
-                        mapsUrlStatus.type === 'success'
-                          ? 'text-emerald-700'
-                          : 'text-red-600'
-                      }`}
-                    >
-                      {mapsUrlStatus.text}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-[11px] text-slate-500">
-                      รองรับทั้งลิงก์สั้น (<code>maps.app.goo.gl</code>, <code>goo.gl/maps</code>) และ URL เต็ม (<code>@lat,lng</code>, <code>?q=lat,lng</code>, <code>!3dlat!4dlng</code>, <code>/search/lat,lng</code>)
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Save Location Form */}
-              <form
-                onSubmit={handleCreateLocation}
-                className="grid grid-cols-1 gap-4 rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:grid-cols-12 sm:items-end"
-              >
-                <div className="sm:col-span-5">
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    ชื่อสถานที่สำหรับแสดงในระบบ (name) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newLocationName}
-                    onChange={(e) => setNewLocationName(e.target.value)}
-                    placeholder="เช่น ธ.กสิกรไทย, ไปรษณีย์ไทย บางพลี 202"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Latitude (lat) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={newLocationLat}
-                    onChange={(e) => setNewLocationLat(e.target.value)}
-                    placeholder="13.6615"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Longitude (lng) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={newLocationLng}
-                    onChange={(e) => setNewLocationLng(e.target.value)}
-                    placeholder="100.7285"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-3">
-                  <button
-                    type="submit"
-                    disabled={savingLocation}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
-                  >
-                    {savingLocation ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>กำลังบันทึก...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-4 w-4" />
-                        <span>บันทึกสถานที่</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Locations List */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-5 py-3">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                  <MapPin className="h-4 w-4 text-blue-600" />
-                  <span>รายการสถานที่ทั้งหมด ({sortedLocations.length} แห่ง)</span>
-                </h3>
-                {loadingTppDistances && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    กำลังคำนวณระยะทางจาก TPP...
-                  </span>
-                )}
-              </div>
-
-              {loadingLocations ? (
-                <div className="flex flex-col items-center justify-center py-12 text-slate-500">
-                  <Loader2 className="mb-2 h-6 w-6 animate-spin text-blue-600" />
-                  <p className="text-sm font-medium">กำลังโหลดรายชื่อสถานที่...</p>
-                </div>
-              ) : sortedLocations.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-500">
-                  ยังไม่มีข้อมูลสถานที่ในตาราง locations
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-600">
-                        <th className="w-16 px-5 py-3 text-center">#</th>
-                        <th className="px-5 py-3">ชื่อสถานที่</th>
-                        <th className="px-5 py-3">พิกัด (Lat, Lng)</th>
-                        <th className="px-5 py-3 text-right">ระยะห่างจาก TPP</th>
-                        <th className="w-28 px-5 py-3 text-center">จัดการ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {sortedLocations.map((loc, idx) => {
-                        const isDeleting = deletingLocationId === loc.id
-                        const validCoords = hasValidCoordinates(loc)
-                        const hasTppBase = sortedLocations.some((item) => item.isTpp)
-                        const displayOrder = loc.isTpp
-                          ? 'ฐาน'
-                          : hasTppBase
-                            ? idx
-                            : idx + 1
-
-                        return (
-                          <tr
-                            key={loc.id}
-                            className={loc.isTpp ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}
-                          >
-                            <td className="px-5 py-3 text-center text-xs font-semibold text-slate-400">
-                              {loc.isTpp ? (
-                                <span className="inline-block rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                                  {displayOrder}
-                                </span>
-                              ) : (
-                                displayOrder
-                              )}
-                            </td>
-                            <td className="px-5 py-3 font-semibold text-slate-900">
-                              {loc.name}
-                            </td>
-                            <td className="px-5 py-3 text-xs text-slate-600 tabular-nums">
-                              {validCoords ? (
-                                <a
-                                  href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100"
-                                >
-                                  <span>
-                                    {Number(loc.lat).toFixed(4)}, {Number(loc.lng).toFixed(4)}
-                                  </span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              ) : (
-                                <span className="text-slate-400">ไม่มีพิกัด</span>
-                              )}
-                            </td>
-                            <td className="px-5 py-3 text-right text-xs font-semibold tabular-nums">
-                              {loc.isTpp ? (
-                                <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
-                                  0.0 km (จุดเริ่มต้น)
-                                </span>
-                              ) : loadingTppDistances ? (
-                                <span className="text-slate-400">กำลังคำนวณ...</span>
-                              ) : loc.distanceFromTpp !== null ? (
-                                <span className="text-slate-800">
-                                  {loc.distanceFromTpp.toFixed(1)} km
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">-</span>
-                              )}
-                            </td>
-                            <td className="px-5 py-3 text-center">
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => handleDeleteLocation(loc)}
-                                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
-                              >
-                                {isDeleting ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                )}
-                                <span>ลบ</span>
-                              </button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </section>
+        {/* VIEW 5: Admin Settings Tab (Admin only) */}
+        {isAdmin && activeTab === 'settings' && (
+          <AdminSettingsTab
+            settings={appSettings}
+            onSettingsUpdated={(updated) => setAppSettings(updated)}
+          />
         )}
       </main>
+
+      {/* POD Upload Confirmation Modal */}
+      <PodUploadModal
+        target={podTarget}
+        requirePhoto={appSettings.require_pod_photo === 'true'}
+        onConfirm={handleConfirmCompleteStop}
+        onClose={() => setPodTarget(null)}
+      />
+
+      {/* Lightbox Photo Preview Modal */}
+      <PhotoLightboxModal
+        photo={previewPhoto}
+        onClose={() => setPreviewPhoto(null)}
+      />
     </div>
   )
 }
