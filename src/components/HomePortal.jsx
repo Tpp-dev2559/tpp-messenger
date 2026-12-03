@@ -73,7 +73,7 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
               </h2>
               <p className="text-xs font-semibold text-amber-700">Staff / Operations</p>
               <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                จัดการคิวงาน เพิ่มรอบวิ่ง แทรกจุดแวะ ลบรอบวิ่ง และพิมพ์ตารางรายงานประจำวัน
+                จัดการคิวงาน เพิ่ม/แทรก/ลบรอบวิ่ง จัดการสถานที่ (Locations) และพิมพ์ตารางรายงานประจำวัน
               </p>
             </div>
             <div className="mt-5 w-full rounded-xl bg-amber-50 py-2 text-center text-xs font-bold text-amber-800 transition group-hover:bg-amber-500 group-hover:text-white">
@@ -102,7 +102,7 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
               </h2>
               <p className="text-xs font-semibold text-purple-700">Administrator</p>
               <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                สิทธิ์เต็มทั้งหมด รวมถึงจัดการสถานที่ (Locations) และตั้งค่าระบบ / Telegram
+                สิทธิ์เต็มทั้งหมด รวมถึงตั้งค่าระบบ PIN, กฎการส่งงาน, Telegram และจัดการพื้นที่เก็บรูป
               </p>
             </div>
             <div className="mt-5 w-full rounded-xl bg-purple-50 py-2 text-center text-xs font-bold text-purple-800 transition group-hover:bg-purple-600 group-hover:text-white">
