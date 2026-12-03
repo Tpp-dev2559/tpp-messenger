@@ -14,7 +14,6 @@ import {
   RefreshCw,
   Route,
   Settings,
-  Smartphone,
   Table2,
   Trash2,
   Truck,
@@ -34,6 +33,7 @@ import EditTripModal from './components/EditTripModal'
 import EditStopModal from './components/EditStopModal'
 import ReportTab from './components/ReportTab'
 import MessengerSelectField from './components/MessengerSelectField'
+import MessengerMobileView from './components/MessengerMobileView'
 import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
@@ -1069,8 +1069,7 @@ export default function App() {
   }
 
   const roleMeta = ROLE_META[userRole] || ROLE_META.messenger
-  const showOperationsView =
-    userRole === 'messenger' || activeTab === 'operations'
+  const showOperationsView = canManageTrips && activeTab === 'operations'
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -1195,7 +1194,33 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 print-container">
-        {/* Shared Date Filter & Summary Bar for Operations/Messenger View */}
+        {/* Global Error Banner */}
+        {errorMessage && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {/* VIEW 1A: Dedicated Mobile Messenger View */}
+        {userRole === 'messenger' && (
+          <MessengerMobileView
+            selectedDate={selectedDate}
+            onDateChange={setSelectedDate}
+            trips={trips}
+            loading={loading}
+            onRefresh={() => fetchTrips(selectedDate)}
+            messengerList={messengerList}
+            locations={locations}
+            onStartCompleteStop={(trip, stop) => setPodTarget({ trip, stop })}
+            onEditPhoto={(trip, stop) =>
+              setPodTarget({ trip, stop, mode: 'edit_photo' })
+            }
+            onPreviewPhoto={(photo) => setPreviewPhoto(photo)}
+          />
+        )}
+
+        {/* Shared Date Filter & Summary Bar for Operations View (Staff/Admin) */}
         {showOperationsView && (
           <section className="no-print mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -1261,18 +1286,9 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 1: Messenger / Operations View */}
+        {/* VIEW 1B: Operations View (Staff / Admin) */}
         {showOperationsView && (
           <section className="mx-auto max-w-xl">
-            {userRole === 'messenger' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/80 px-4 py-2.5 text-xs font-semibold text-blue-800">
-                <Smartphone className="h-4 w-4 shrink-0 text-blue-600" />
-                <span>
-                  หน้าจอสำหรับพนักงานวิ่งงาน — กดปุ่ม &quot;ส่งงาน / แนบหลักฐาน&quot; เมื่อถึงจุดหมาย
-                </span>
-              </div>
-            )}
-
             {loading ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-14 text-slate-500">
                 <Loader2 className="mb-2 h-7 w-7 animate-spin text-blue-600" />
