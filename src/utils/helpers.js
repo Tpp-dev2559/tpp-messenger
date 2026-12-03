@@ -55,41 +55,6 @@ export const ROLE_META = {
   },
 }
 
-export function getLocalTodayString() {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export function formatTimeHHMM(timeStr) {
-  if (!timeStr) return '-'
-  return String(timeStr).slice(0, 5)
-}
-
-export function formatCompletedAt(isoStr) {
-  if (!isoStr) return null
-  const date = new Date(isoStr)
-  if (Number.isNaN(date.getTime())) return null
-  return date.toLocaleTimeString('th-TH', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-export function formatThaiDate(dateStr) {
-  if (!dateStr) return '-'
-  const [y, m, d] = dateStr.split('-').map(Number)
-  if (!y || !m || !d) return dateStr
-  const date = new Date(y, m - 1, d)
-  return date.toLocaleDateString('th-TH', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-}
-
 export function createEmptyStop(origin = 'TPP') {
   return {
     localId: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,

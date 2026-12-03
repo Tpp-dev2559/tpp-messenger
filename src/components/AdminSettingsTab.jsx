@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { sendTelegramMessage } from '../utils/helpers'
+import { formatDateDDMMYYYY, formatTime24H } from '../utils/dateTime'
 
 function extractStoragePathFromUrl(photoUrl) {
   if (!photoUrl) return null
@@ -130,10 +131,11 @@ export default function AdminSettingsTab({
     setTelegramFeedback({ type: '', text: '' })
     setTestingTelegram(true)
     try {
+      const now = new Date()
       const testText = [
         '🔔 ทดสอบการเชื่อมต่อ Telegram Bot',
         'ระบบ: TPP Messenger Tracking',
-        `เวลา: ${new Date().toLocaleString('th-TH')}`,
+        `วันที่/เวลา: ${formatDateDDMMYYYY(now)} ${formatTime24H(now)}`,
         'สถานะ: พร้อมรับแจ้งเตือนงานวิ่งและหลักฐานการส่งเอกสารแล้ว ✅',
       ].join('\n')
 

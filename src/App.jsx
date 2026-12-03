@@ -37,17 +37,40 @@ import {
   fetchOsrmDistancesFromOrigin,
   fetchOsrmRoadDistanceKm,
   findLocationByName,
-  formatCompletedAt,
-  formatThaiDate,
-  formatTimeHHMM,
-  getLocalTodayString,
   hasValidCoordinates,
   ROLE_META,
   sendTelegramNotification,
   STATUS_BADGES,
 } from './utils/helpers'
+import {
+  formatDateDDMMYYYY,
+  formatTime24H,
+  getLocalTodayString,
+} from './utils/dateTime'
 
 const ROLE_STORAGE_KEY = 'tpp_messenger_role'
+
+function DatePickerField({ value, onChange, required = false, className = '' }) {
+  const inputRef = useRef(null)
+  return (
+    <div
+      onClick={() => inputRef.current?.showPicker?.()}
+      className={`relative inline-flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 transition hover:border-blue-400 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-200 ${className}`}
+    >
+      <span className="tabular-nums">{formatDateDDMMYYYY(value)}</span>
+      <Calendar className="h-4 w-4 shrink-0 text-blue-600" />
+      <input
+        ref={inputRef}
+        type="date"
+        required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label="เลือกวันที่"
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  )
+}
 
 function getInitialStoredRole() {
   try {
@@ -436,19 +459,19 @@ export default function App() {
         trip.trip_stops.filter((s) => s.status === 'completed' || s.id === stop.id)
           .length
       const totalCount = trip.trip_stops.length
-      const doneTime = formatCompletedAt(completedAtIso) || '-'
+      const doneTime = formatTime24H(completedAtIso)
       const lines = [
         `✅ ส่งงานสำเร็จ (จุดที่ ${stop.stop_order}/${totalCount})`,
-        `📅 วันที่: ${formatThaiDate(trip.trip_date)} | รอบออก: ${formatTimeHHMM(
+        `📅 วันที่: ${formatDateDDMMYYYY(trip.trip_date)} | รอบออก: ${formatTime24H(
           trip.departure_time,
-        )} น.`,
+        )}`,
         `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
         `🏢 แผนก: ${stop.department}`,
         `📦 งาน: ${stop.task_detail}`,
         `📍 เส้นทาง: ${stop.origin} ➔ ${stop.destination} (${Number(
           stop.distance_km,
         ).toFixed(1)} km)`,
-        `⏰ เวลาเสร็จจริง: ${doneTime} น.`,
+        `⏰ เวลาเสร็จจริง: ${doneTime}`,
       ]
       if (photoUrl) {
         lines.push(`📸 รูปหลักฐาน: ${photoUrl}`)
@@ -471,7 +494,7 @@ export default function App() {
   async function handleDeleteTrip(trip) {
     if (!canManageTrips || deletingTripId) return
     const confirmed = window.confirm(
-      `ยืนยันลบรอบวิ่งเวลา ${formatTimeHHMM(trip.departure_time)} น. (${trip.messenger_name || 'ไม่ระบุชื่อ'}) และจุดแวะทั้งหมด ${trip.trip_stops.length} จุด ใช่หรือไม่?`,
+      `ยืนยันลบรอบวิ่งเวลา ${formatTime24H(trip.departure_time)} (${trip.messenger_name || 'ไม่ระบุชื่อ'}) และจุดแวะทั้งหมด ${trip.trip_stops.length} จุด ใช่หรือไม่?`,
     )
     if (!confirmed) return
 
@@ -598,16 +621,16 @@ export default function App() {
       ) {
         const lines = [
           `⚡ แทรกจุดแวะด่วน (จุดที่ ${insertedStop.stop_order})`,
-          `📅 วันที่: ${formatThaiDate(trip.trip_date)} | รอบออก: ${formatTimeHHMM(
+          `📅 วันที่: ${formatDateDDMMYYYY(trip.trip_date)} | รอบออก: ${formatTime24H(
             trip.departure_time,
-          )} น.`,
+          )}`,
           `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
           `🏢 แผนก: ${insertedStop.department}`,
           `📦 งาน: ${insertedStop.task_detail}`,
           `📍 เส้นทาง: ${insertedStop.origin} ➔ ${insertedStop.destination} (${Number(
             insertedStop.distance_km,
           ).toFixed(1)} km)`,
-          `⏱️ กำหนดเสร็จ: ${formatTimeHHMM(insertedStop.due_time)} น.`,
+          `⏱️ กำหนดเสร็จ: ${formatTime24H(insertedStop.due_time)}`,
         ]
         sendTelegramNotification(appSettings, lines.join('\n'))
       }
@@ -739,7 +762,9 @@ export default function App() {
 
       setFormFeedback({
         type: 'success',
-        text: `บันทึกรอบวิ่งเวลา ${departureTime} น. (${stopRows.length} จุดแวะ) เรียบร้อยแล้ว`,
+        text: `บันทึกรอบวิ่งวันที่ ${formatDateDDMMYYYY(tripDate)} เวลา ${formatTime24H(
+          departureTime,
+        )} (${stopRows.length} จุดแวะ) เรียบร้อยแล้ว`,
       })
 
       setStopsForm([createEmptyStop('TPP')])
@@ -763,11 +788,11 @@ export default function App() {
           (r) =>
             `${r.stop_order}. [${r.department}] ${r.task_detail}\n    📍 ${r.origin} ➔ ${r.destination} (${r.distance_km.toFixed(
               1,
-            )} km | เสร็จ ${r.due_time})`,
+            )} km | เสร็จ ${formatTime24H(r.due_time)})`,
         )
         const lines = [
           `🛵 เปิดรอบวิ่งงานใหม่`,
-          `📅 วันที่: ${formatThaiDate(tripDate)} | ออก: ${departureTime} น.`,
+          `📅 วันที่: ${formatDateDDMMYYYY(tripDate)} | ออก: ${formatTime24H(departureTime)}`,
           `👤 พนักงาน: ${messengerName.trim()}`,
           `📏 ระยะทางรวม: ${totalKm.toFixed(1)} km (${stopRows.length} จุดแวะ)`,
           '',
@@ -945,16 +970,14 @@ export default function App() {
           <section className="no-print mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <Calendar className="h-4 w-4 text-blue-600" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
                   <span>วันที่วิ่งงาน:</span>
-                  <input
-                    type="date"
+                  <DatePickerField
                     value={selectedDate}
-                    onChange={(e) => setSelectedDate(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    onChange={setSelectedDate}
+                    className="py-1.5"
                   />
-                </label>
+                </div>
 
                 <button
                   type="button"
@@ -1029,7 +1052,7 @@ export default function App() {
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
                 <Truck className="mx-auto mb-3 h-10 w-10 text-slate-300" />
                 <p className="text-base font-semibold text-slate-700">
-                  ยังไม่มีรอบวิ่งงานในวันที่ {formatThaiDate(selectedDate)}
+                  ยังไม่มีรอบวิ่งงานในวันที่ {formatDateDDMMYYYY(selectedDate)}
                 </p>
                 {canManageTrips ? (
                   <>
@@ -1080,9 +1103,9 @@ export default function App() {
                             <span className="rounded-lg bg-blue-500/20 px-2.5 py-1 text-xs font-bold text-blue-200">
                               รอบที่ {tripIdx + 1}
                             </span>
-                            <span className="flex items-center gap-1 text-base font-bold">
+                            <span className="flex items-center gap-1 text-base font-bold tabular-nums">
                               <Clock className="h-4 w-4 text-blue-300" />
-                              ออก {formatTimeHHMM(trip.departure_time)} น.
+                              ออก {formatTime24H(trip.departure_time)}
                             </span>
                           </div>
 
@@ -1131,7 +1154,9 @@ export default function App() {
                       <div className="divide-y divide-slate-100">
                         {trip.trip_stops.map((stop) => {
                           const isDone = stop.status === 'completed'
-                          const doneTime = formatCompletedAt(stop.completed_at)
+                          const doneTime = stop.completed_at
+                            ? formatTime24H(stop.completed_at)
+                            : null
 
                           return (
                             <div
@@ -1163,9 +1188,9 @@ export default function App() {
                                     <Route className="h-3 w-3 text-blue-600" />
                                     {Number(stop.distance_km).toFixed(1)} km
                                   </span>
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-800 tabular-nums">
                                     <Clock className="h-3 w-3" />
-                                    กำหนด {formatTimeHHMM(stop.due_time)}
+                                    กำหนด {formatTime24H(stop.due_time)}
                                   </span>
                                 </div>
                               </div>
@@ -1189,7 +1214,7 @@ export default function App() {
                                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                                       <span>
                                         ส่งงานเรียบร้อยแล้ว
-                                        {doneTime ? ` (${doneTime} น.)` : ''}
+                                        {doneTime ? ` (${doneTime})` : ''}
                                       </span>
                                     </div>
 
@@ -1200,7 +1225,9 @@ export default function App() {
                                           setPreviewPhoto({
                                             url: stop.photo_url,
                                             title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
-                                            subtitle: `${stop.department} • ${stop.task_detail}`,
+                                            subtitle: `${formatDateDDMMYYYY(
+                                              trip.trip_date,
+                                            )}${doneTime ? ` ${doneTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
                                           })
                                         }
                                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
@@ -1418,7 +1445,7 @@ export default function App() {
                   แบบรายงานการปฏิบัติงานและระยะทางพนักงานส่งเอกสาร (TPP Messenger)
                 </h2>
                 <p className="mt-0.5 text-sm text-slate-600">
-                  ประจำวันที่ {formatThaiDate(selectedDate)} | จำนวน {summaryStats.totalTrips} รอบวิ่ง (
+                  ประจำวันที่ {formatDateDDMMYYYY(selectedDate)} | จำนวน {summaryStats.totalTrips} รอบวิ่ง (
                   {summaryStats.totalStops} จุดแวะ) | ระยะทางรวม{' '}
                   <span className="font-semibold text-slate-900">
                     {summaryStats.totalDistance.toFixed(1)} กม.
@@ -1443,7 +1470,7 @@ export default function App() {
               </div>
             ) : trips.length === 0 ? (
               <div className="py-12 text-center text-sm text-slate-500">
-                ไม่มีข้อมูลการวิ่งงานในวันที่ {formatThaiDate(selectedDate)}
+                ไม่มีข้อมูลการวิ่งงานในวันที่ {formatDateDDMMYYYY(selectedDate)}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1482,11 +1509,11 @@ export default function App() {
                       if (stops.length === 0) {
                         return (
                           <tr key={trip.id} className="hover:bg-slate-50">
-                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap">
-                              {formatThaiDate(trip.trip_date)}
+                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
+                              {formatDateDDMMYYYY(trip.trip_date)}
                             </td>
-                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap">
-                              <div>{formatTimeHHMM(trip.departure_time)}</div>
+                            <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
+                              <div>{formatTime24H(trip.departure_time)}</div>
                               <div className="text-[11px] text-slate-500">
                                 {trip.messenger_name}
                               </div>
@@ -1503,7 +1530,9 @@ export default function App() {
 
                       return stops.map((stop, stopIdx) => {
                         const isDone = stop.status === 'completed'
-                        const completedTime = formatCompletedAt(stop.completed_at)
+                        const completedTime = stop.completed_at
+                          ? formatTime24H(stop.completed_at)
+                          : null
 
                         return (
                           <tr key={stop.id} className="align-top hover:bg-slate-50/80">
@@ -1511,16 +1540,16 @@ export default function App() {
                               <>
                                 <td
                                   rowSpan={stops.length}
-                                  className="border border-slate-300 bg-white px-3 py-2 font-medium whitespace-nowrap"
+                                  className="border border-slate-300 bg-white px-3 py-2 font-medium whitespace-nowrap tabular-nums"
                                 >
-                                  {formatThaiDate(trip.trip_date)}
+                                  {formatDateDDMMYYYY(trip.trip_date)}
                                 </td>
                                 <td
                                   rowSpan={stops.length}
-                                  className="border border-slate-300 bg-white px-3 py-2 whitespace-nowrap"
+                                  className="border border-slate-300 bg-white px-3 py-2 whitespace-nowrap tabular-nums"
                                 >
                                   <div className="font-semibold text-slate-900">
-                                    {formatTimeHHMM(trip.departure_time)} น.
+                                    {formatTime24H(trip.departure_time)}
                                   </div>
                                   <div className="mt-0.5 text-[11px] text-slate-500">
                                     {trip.messenger_name}
@@ -1544,12 +1573,12 @@ export default function App() {
                               {Number(stop.distance_km).toFixed(1)}
                             </td>
                             <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap tabular-nums">
-                              {formatTimeHHMM(stop.due_time)}
+                              {formatTime24H(stop.due_time)}
                             </td>
                             <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap">
                               {isDone ? (
                                 <div className="inline-flex flex-col items-center gap-1">
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 tabular-nums">
                                     เสร็จแล้ว{completedTime ? ` (${completedTime})` : ''}
                                   </span>
                                   {stop.photo_url && (
@@ -1559,7 +1588,9 @@ export default function App() {
                                         setPreviewPhoto({
                                           url: stop.photo_url,
                                           title: `หลักฐานส่งงาน จุดที่ ${stop.stop_order}: ${stop.destination}`,
-                                          subtitle: `${stop.department} • ${stop.task_detail}`,
+                                          subtitle: `${formatDateDDMMYYYY(
+                                            trip.trip_date,
+                                          )}${completedTime ? ` ${completedTime}` : ''} • ${stop.department} • ${stop.task_detail}`,
                                         })
                                       }
                                       className="no-print inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
@@ -1651,12 +1682,11 @@ export default function App() {
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     วันที่วิ่งงาน *
                   </label>
-                  <input
-                    type="date"
-                    required
+                  <DatePickerField
                     value={tripDate}
-                    onChange={(e) => setTripDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    onChange={setTripDate}
+                    required
+                    className="w-full"
                   />
                 </div>
 

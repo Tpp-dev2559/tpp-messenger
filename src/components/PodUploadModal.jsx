@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Camera, CheckCircle2, ImagePlus, Loader2, MapPin, Trash2, X } from 'lucide-react'
+import { Camera, CheckCircle2, Clock, ImagePlus, Loader2, MapPin, Trash2, X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { compressImageToJpegBlob } from '../utils/helpers'
+import { formatDateDDMMYYYY, formatTime24H } from '../utils/dateTime'
 
 export default function PodUploadModal({
   target,
@@ -112,6 +113,12 @@ export default function PodUploadModal({
               <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600" />
               <span>
                 {stop.origin} → {stop.destination}
+              </span>
+            </p>
+            <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-slate-500 tabular-nums">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span>
+                วันที่ {formatDateDDMMYYYY(trip.trip_date)} • ออก {formatTime24H(trip.departure_time)} • กำหนดเสร็จ {formatTime24H(stop.due_time)}
               </span>
             </p>
           </div>
