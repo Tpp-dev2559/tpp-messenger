@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  Link2,
   Loader2,
   MapPin,
   Navigation,
@@ -12,6 +14,7 @@ import {
   Printer,
   RefreshCw,
   Route,
+  Search,
   Smartphone,
   Table2,
   Trash2,
@@ -68,16 +71,76 @@ function createEmptyStop(origin = 'TPP') {
   }
 }
 
-function findLocationDefaultKm(locationName, locationsList) {
-  const normalized = (locationName || '').trim().toLowerCase()
-  if (!normalized) return null
-  const match = locationsList.find(
-    (loc) => (loc.name || '').trim().toLowerCase() === normalized,
+function hasValidCoordinates(loc) {
+  if (!loc) return false
+  const lat = Number(loc.lat)
+  const lng = Number(loc.lng)
+  return (
+    loc.lat !== null &&
+    loc.lat !== undefined &&
+    loc.lng !== null &&
+    loc.lng !== undefined &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
   )
-  if (!match || match.default_km_from_tpp === null || match.default_km_from_tpp === undefined) {
-    return null
+}
+
+function findLocationByName(name, locationsList) {
+  const normalized = (name || '').trim().toLowerCase()
+  if (!normalized) return null
+  return (
+    locationsList.find((loc) => (loc.name || '').trim().toLowerCase() === normalized) ||
+    null
+  )
+}
+
+function parseGoogleMapsUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.trim()) return null
+  let decoded = rawUrl.trim()
+  try {
+    decoded = decodeURIComponent(decoded)
+  } catch {
+    // Use rawUrl as-is if URL decoding fails
   }
-  return String(match.default_km_from_tpp)
+
+  // Prefer exact pin coordinates (!3d...!4d...) over viewport center (@...)
+  const pinMatch = decoded.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+  if (pinMatch) {
+    return { lat: pinMatch[1], lng: pinMatch[2] }
+  }
+
+  const atMatch = decoded.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/)
+  if (atMatch) {
+    return { lat: atMatch[1], lng: atMatch[2] }
+  }
+
+  const queryMatch = decoded.match(
+    /[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+  )
+  if (queryMatch) {
+    return { lat: queryMatch[1], lng: queryMatch[2] }
+  }
+
+  return null
+}
+
+async function fetchOsrmRoadDistanceKm(originLoc, destLoc) {
+  if (
+    Number(originLoc.lat) === Number(destLoc.lat) &&
+    Number(originLoc.lng) === Number(destLoc.lng)
+  ) {
+    return '0.0'
+  }
+  const url = `https://router.project-osrm.org/route/v1/driving/${originLoc.lng},${originLoc.lat};${destLoc.lng},${destLoc.lat}?overview=false`
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`OSRM HTTP ${response.status}`)
+  }
+  const data = await response.json()
+  if (data.code !== 'Ok' || !data.routes || data.routes.length === 0) {
+    throw new Error('ไม่พบเส้นทางจาก OSRM')
+  }
+  return (data.routes[0].distance / 1000).toFixed(1)
 }
 
 const DEPARTMENT_SUGGESTIONS = [
@@ -114,27 +177,40 @@ export default function App() {
   const [updatingStopId, setUpdatingStopId] = useState(null)
   const [deletingTripId, setDeletingTripId] = useState(null)
 
-  // Locations state (Phase 2)
+  // Locations state (Coordinate-based)
   const [locations, setLocations] = useState([])
   const [loadingLocations, setLoadingLocations] = useState(true)
   const [newLocationName, setNewLocationName] = useState('')
-  const [newLocationKm, setNewLocationKm] = useState('')
+  const [newLocationLat, setNewLocationLat] = useState('')
+  const [newLocationLng, setNewLocationLng] = useState('')
   const [savingLocation, setSavingLocation] = useState(false)
   const [deletingLocationId, setDeletingLocationId] = useState(null)
   const [locationFeedback, setLocationFeedback] = useState({ type: '', text: '' })
 
-  // Inline insert-stop state for Mobile View (Phase 2)
+  // Nominatim search & Google Maps URL parser state
+  const [placeQuery, setPlaceQuery] = useState('')
+  const [searchingPlace, setSearchingPlace] = useState(false)
+  const [placeResults, setPlaceResults] = useState([])
+  const [mapsUrlInput, setMapsUrlInput] = useState('')
+  const [mapsUrlStatus, setMapsUrlStatus] = useState('')
+
+  // Inline insert-stop state for Mobile View
   const [insertStopTripId, setInsertStopTripId] = useState(null)
   const [insertStopForm, setInsertStopForm] = useState(() => createEmptyStop('TPP'))
   const [insertingStop, setInsertingStop] = useState(false)
+  const [calculatingInsertOsrm, setCalculatingInsertOsrm] = useState(false)
 
   // Form state for "เพิ่มรอบวิ่ง"
   const [tripDate, setTripDate] = useState(getLocalTodayString)
   const [departureTime, setDepartureTime] = useState('08:30')
   const [messengerName, setMessengerName] = useState('แมสเซ็นเจอร์ 1')
   const [stopsForm, setStopsForm] = useState([createEmptyStop('TPP')])
+  const [calculatingStopIds, setCalculatingStopIds] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [formFeedback, setFormFeedback] = useState({ type: '', text: '' })
+
+  // Request sequence counters to avoid stale OSRM responses overwriting newer edits
+  const osrmSeqRef = useRef({})
 
   const fetchTrips = useCallback(async (dateValue) => {
     setLoading(true)
@@ -207,6 +283,64 @@ export default function App() {
       totalDistance,
     }
   }, [trips])
+
+  async function triggerOsrmForStop(localId, originName, destName) {
+    const originLoc = findLocationByName(originName, locations)
+    const destLoc = findLocationByName(destName, locations)
+
+    if (!hasValidCoordinates(originLoc) || !hasValidCoordinates(destLoc)) {
+      return
+    }
+
+    const nextSeq = (osrmSeqRef.current[localId] || 0) + 1
+    osrmSeqRef.current[localId] = nextSeq
+
+    setCalculatingStopIds((prev) => ({ ...prev, [localId]: true }))
+    try {
+      const km = await fetchOsrmRoadDistanceKm(originLoc, destLoc)
+      if (osrmSeqRef.current[localId] !== nextSeq) return
+      setStopsForm((prev) =>
+        prev.map((stop) =>
+          stop.localId === localId ? { ...stop, distance_km: km } : stop,
+        ),
+      )
+    } catch {
+      // Keep distance editable manually if OSRM request fails
+    } finally {
+      if (osrmSeqRef.current[localId] === nextSeq) {
+        setCalculatingStopIds((prev) => {
+          const copy = { ...prev }
+          delete copy[localId]
+          return copy
+        })
+      }
+    }
+  }
+
+  async function triggerOsrmForInsertStop(originName, destName) {
+    const originLoc = findLocationByName(originName, locations)
+    const destLoc = findLocationByName(destName, locations)
+
+    if (!hasValidCoordinates(originLoc) || !hasValidCoordinates(destLoc)) {
+      return
+    }
+
+    const nextSeq = (osrmSeqRef.current.insert || 0) + 1
+    osrmSeqRef.current.insert = nextSeq
+
+    setCalculatingInsertOsrm(true)
+    try {
+      const km = await fetchOsrmRoadDistanceKm(originLoc, destLoc)
+      if (osrmSeqRef.current.insert !== nextSeq) return
+      setInsertStopForm((prev) => ({ ...prev, distance_km: km }))
+    } catch {
+      // Keep distance editable manually if OSRM request fails
+    } finally {
+      if (osrmSeqRef.current.insert === nextSeq) {
+        setCalculatingInsertOsrm(false)
+      }
+    }
+  }
 
   async function handleCompleteStop(trip, stop) {
     if (stop.status === 'completed' || updatingStopId) return
@@ -303,20 +437,17 @@ export default function App() {
     }
     const lastStop = trip.trip_stops[trip.trip_stops.length - 1]
     setInsertStopForm(createEmptyStop(lastStop?.destination || 'TPP'))
+    setCalculatingInsertOsrm(false)
     setInsertStopTripId(trip.id)
   }
 
   function handleInsertStopFieldChange(field, value) {
-    setInsertStopForm((prev) => {
-      const next = { ...prev, [field]: value }
-      if (field === 'destination') {
-        const defaultKm = findLocationDefaultKm(value, locations)
-        if (defaultKm !== null) {
-          next.distance_km = defaultKm
-        }
-      }
-      return next
-    })
+    const updated = { ...insertStopForm, [field]: value }
+    setInsertStopForm(updated)
+
+    if (field === 'origin' || field === 'destination') {
+      triggerOsrmForInsertStop(updated.origin, updated.destination)
+    }
   }
 
   async function handleSubmitInsertStop(e, trip) {
@@ -394,23 +525,28 @@ export default function App() {
   }
 
   function handleStopFieldChange(index, field, value) {
-    setStopsForm((prev) => {
-      const next = prev.map((item) => ({ ...item }))
-      next[index][field] = value
+    const next = stopsForm.map((item) => ({ ...item }))
+    next[index][field] = value
 
-      if (field === 'destination') {
-        // Auto-fill standard distance from locations master if matched
-        const defaultKm = findLocationDefaultKm(value, locations)
-        if (defaultKm !== null) {
-          next[index].distance_km = defaultKm
-        }
-        // Auto-fill the next stop's origin from the current stop's destination
-        if (index + 1 < next.length) {
-          next[index + 1].origin = value
-        }
+    if (field === 'destination' && index + 1 < next.length) {
+      next[index + 1].origin = value
+    }
+
+    setStopsForm(next)
+
+    if (field === 'origin' || field === 'destination') {
+      const currentStop = next[index]
+      triggerOsrmForStop(
+        currentStop.localId,
+        currentStop.origin,
+        currentStop.destination,
+      )
+
+      if (field === 'destination' && index + 1 < next.length) {
+        const nextStop = next[index + 1]
+        triggerOsrmForStop(nextStop.localId, nextStop.origin, nextStop.destination)
       }
-      return next
-    })
+    }
   }
 
   function handleAddStop() {
@@ -421,14 +557,21 @@ export default function App() {
   }
 
   function handleRemoveStop(index) {
-    setStopsForm((prev) => {
-      if (prev.length <= 1) return prev
-      const filtered = prev.filter((_, i) => i !== index).map((item) => ({ ...item }))
-      if (index > 0 && index < filtered.length) {
-        filtered[index].origin = filtered[index - 1].destination
-      }
-      return filtered
-    })
+    if (stopsForm.length <= 1) return
+    const filtered = stopsForm
+      .filter((_, i) => i !== index)
+      .map((item) => ({ ...item }))
+    if (index > 0 && index < filtered.length) {
+      filtered[index].origin = filtered[index - 1].destination
+      setStopsForm(filtered)
+      triggerOsrmForStop(
+        filtered[index].localId,
+        filtered[index].origin,
+        filtered[index].destination,
+      )
+      return
+    }
+    setStopsForm(filtered)
   }
 
   const formTotalDistance = useMemo(
@@ -522,15 +665,98 @@ export default function App() {
     }
   }
 
+  async function handleSearchNominatim() {
+    const query = placeQuery.trim()
+    if (!query) return
+    setSearchingPlace(true)
+    setLocationFeedback({ type: '', text: '' })
+    setPlaceResults([])
+
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+        query,
+      )}&countrycodes=th&limit=5`
+      const response = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+      if (!response.ok) throw new Error(`Nominatim HTTP ${response.status}`)
+      const data = await response.json()
+      setPlaceResults(Array.isArray(data) ? data : [])
+      if (!data || data.length === 0) {
+        setLocationFeedback({
+          type: 'error',
+          text: `ไม่พบสถานที่สำหรับคำค้น "${query}" ลองระบุชื่อให้ละเอียดขึ้นหรือวางลิงก์ Google Maps แทน`,
+        })
+      }
+    } catch (err) {
+      setLocationFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถค้นหาพิกัดจาก OpenStreetMap Nominatim ได้',
+      })
+    } finally {
+      setSearchingPlace(false)
+    }
+  }
+
+  function handleSelectNominatimResult(item) {
+    const parsedLat = Number(item.lat)
+    const parsedLng = Number(item.lon)
+    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+      setNewLocationLat(parsedLat.toFixed(6))
+      setNewLocationLng(parsedLng.toFixed(6))
+    }
+    if (!newLocationName.trim()) {
+      const shortName = item.name || (item.display_name || '').split(',')[0] || ''
+      setNewLocationName(shortName.trim())
+    }
+    setPlaceResults([])
+    setLocationFeedback({
+      type: 'success',
+      text: `ดึงพิกัดจากผลการค้นหาแล้ว (${parsedLat.toFixed(4)}, ${parsedLng.toFixed(4)})`,
+    })
+  }
+
+  function handleGoogleMapsUrlChange(value) {
+    setMapsUrlInput(value)
+    if (!value.trim()) {
+      setMapsUrlStatus('')
+      return
+    }
+
+    const coords = parseGoogleMapsUrl(value)
+    if (coords) {
+      setNewLocationLat(Number(coords.lat).toFixed(6))
+      setNewLocationLng(Number(coords.lng).toFixed(6))
+      setMapsUrlStatus(`ดึงพิกัดสำเร็จ: ${Number(coords.lat).toFixed(6)}, ${Number(coords.lng).toFixed(6)}`)
+    } else if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(value)) {
+      setMapsUrlStatus(
+        'ลิงก์แบบย่อยังไม่มีพิกัดใน URL กรุณาเปิดลิงก์ในเบราว์เซอร์แล้วคัดลอก URL เต็ม (ที่มี @lat,lng)',
+      )
+    } else {
+      setMapsUrlStatus('ไม่พบพิกัดใน URL นี้ (รองรับรูปแบบ @lat,lng, ?q=lat,lng หรือ !3dlat!4dlng)')
+    }
+  }
+
   async function handleCreateLocation(e) {
     e.preventDefault()
     setLocationFeedback({ type: '', text: '' })
 
     const trimmedName = newLocationName.trim()
-    if (!trimmedName || newLocationKm === '') {
+    const latNum = Number(newLocationLat)
+    const lngNum = Number(newLocationLng)
+
+    if (
+      !trimmedName ||
+      newLocationLat === '' ||
+      newLocationLng === '' ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum)
+    ) {
       setLocationFeedback({
         type: 'error',
-        text: 'กรุณากรอกชื่อสถานที่และระยะทางมาตรฐาน (km)',
+        text: 'กรุณากรอกชื่อสถานที่และดึงพิกัด Lat / Lng ให้ถูกต้องก่อนบันทึก',
       })
       return
     }
@@ -541,7 +767,8 @@ export default function App() {
         .from('locations')
         .insert({
           name: trimmedName,
-          default_km_from_tpp: Number(newLocationKm),
+          lat: latNum,
+          lng: lngNum,
         })
         .select()
         .single()
@@ -552,15 +779,22 @@ export default function App() {
         [...prev, data].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th')),
       )
       setNewLocationName('')
-      setNewLocationKm('')
+      setNewLocationLat('')
+      setNewLocationLng('')
+      setPlaceQuery('')
+      setPlaceResults([])
+      setMapsUrlInput('')
+      setMapsUrlStatus('')
       setLocationFeedback({
         type: 'success',
-        text: `เพิ่มสถานที่ "${data.name}" (${Number(data.default_km_from_tpp).toFixed(1)} km) เรียบร้อยแล้ว`,
+        text: `บันทึกสถานที่ "${data.name}" (${Number(data.lat).toFixed(4)}, ${Number(
+          data.lng,
+        ).toFixed(4)}) เรียบร้อยแล้ว`,
       })
     } catch (err) {
       setLocationFeedback({
         type: 'error',
-        text: err.message || 'ไม่สามารถเพิ่มสถานที่ได้',
+        text: err.message || 'ไม่สามารถบันทึกสถานที่ได้',
       })
     } finally {
       setSavingLocation(false)
@@ -605,7 +839,9 @@ export default function App() {
       <datalist id="locations-list">
         {locations.map((loc) => (
           <option key={loc.id} value={loc.name}>
-            {`${Number(loc.default_km_from_tpp).toFixed(1)} km จาก TPP`}
+            {hasValidCoordinates(loc)
+              ? `${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)}`
+              : loc.name}
           </option>
         ))}
       </datalist>
@@ -627,7 +863,7 @@ export default function App() {
                 TPP Messenger Tracking
               </h1>
               <p className="text-xs text-slate-500">
-                ระบบติดตามงานและบันทึกระยะทางพนักงานส่งเอกสาร
+                ระบบติดตามงานและคำนวณระยะทางพนักงานส่งเอกสาร (OSRM)
               </p>
             </div>
           </div>
@@ -957,7 +1193,7 @@ export default function App() {
                             className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-50"
                           >
                             <Plus className="h-4 w-4" />
-                            <span>+ แทรกจุดแวะ</span>
+                            <span>แทรกจุดแวะ</span>
                           </button>
                         ) : (
                           <form
@@ -1038,7 +1274,7 @@ export default function App() {
                                   onChange={(e) =>
                                     handleInsertStopFieldChange('origin', e.target.value)
                                   }
-                                  placeholder="เช่น ธ.กรุงเทพ"
+                                  placeholder="เลือกหรือพิมพ์สถานที่"
                                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                                 />
                               </div>
@@ -1061,9 +1297,17 @@ export default function App() {
                               </div>
 
                               <div className="sm:col-span-2">
-                                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                  ระยะทาง (km) *
-                                </label>
+                                <div className="mb-1 flex items-center justify-between">
+                                  <label className="text-xs font-semibold text-slate-600">
+                                    ระยะทาง (km) *
+                                  </label>
+                                  {calculatingInsertOsrm && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600">
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      กำลังคำนวณเส้นทาง OSRM...
+                                    </span>
+                                  )}
+                                </div>
                                 <input
                                   type="number"
                                   step="0.1"
@@ -1304,7 +1548,7 @@ export default function App() {
                   เพิ่มรอบวิ่งงานใหม่ (Create Trip &amp; Stops)
                 </h2>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  เลือกสถานที่จากรายการประจำหรือพิมพ์เพิ่มเองได้ เมื่อเลือกจุดหมายปลายทาง ระบบจะดึงระยะทางมาตรฐานจากตาราง Locations ให้อัตโนมัติ (แก้ไขได้) และดึงปลายทางเป็นจุดเริ่มต้นของจุดถัดไป
+                  เลือกจุดเริ่มต้นและจุดหมายปลายทางจากสถานที่ที่บันทึกไว้ ระบบจะคำนวณระยะทางวิ่งบนถนนจริงผ่าน OSRM API ให้อัตโนมัติ (สามารถแก้ไขตัวเลขเองได้) และดึงปลายทางเป็นต้นทางของจุดถัดไป
                 </p>
               </div>
 
@@ -1385,145 +1629,154 @@ export default function App() {
                 </div>
 
                 <div className="space-y-4">
-                  {stopsForm.map((stop, idx) => (
-                    <div
-                      key={stop.localId}
-                      className="relative rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
-                    >
-                      <div className="mb-3 flex items-center justify-between">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
-                            {idx + 1}
-                          </span>
-                          <span className="text-sm font-bold text-slate-800">
-                            จุดแวะที่ {idx + 1}
-                          </span>
-                          {idx > 0 && (
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">
-                              ต้นทางดึงจากปลายทางจุดที่ {idx} อัตโนมัติ
+                  {stopsForm.map((stop, idx) => {
+                    const isCalculating = Boolean(calculatingStopIds[stop.localId])
+                    return (
+                      <div
+                        key={stop.localId}
+                        className="relative rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                      >
+                        <div className="mb-3 flex items-center justify-between">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                              {idx + 1}
                             </span>
+                            <span className="text-sm font-bold text-slate-800">
+                              จุดแวะที่ {idx + 1}
+                            </span>
+                            {idx > 0 && (
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">
+                                ต้นทางดึงจากปลายทางจุดที่ {idx} อัตโนมัติ
+                              </span>
+                            )}
+                            {isCalculating && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                กำลังคำนวณระยะทาง OSRM...
+                              </span>
+                            )}
+                          </div>
+
+                          {stopsForm.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStop(idx)}
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>ลบจุดแวะ</span>
+                            </button>
                           )}
                         </div>
 
-                        {stopsForm.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveStop(idx)}
-                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>ลบจุดแวะ</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-600">
-                            แผนกผู้ขอใช้บริการ *
-                          </label>
-                          <input
-                            type="text"
-                            list="department-suggestions"
-                            required
-                            value={stop.department}
-                            onChange={(e) =>
-                              handleStopFieldChange(idx, 'department', e.target.value)
-                            }
-                            placeholder="เช่น บัญชีและการเงิน"
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="mb-1 block text-xs font-semibold text-slate-600">
-                            รายละเอียดงาน *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={stop.task_detail}
-                            onChange={(e) =>
-                              handleStopFieldChange(idx, 'task_detail', e.target.value)
-                            }
-                            placeholder="เช่น ฝาก - ถอน BBL (6 รายการ)"
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-600">
-                            จุดเริ่มต้น (origin) *
-                          </label>
-                          <input
-                            type="text"
-                            list="locations-list"
-                            required
-                            value={stop.origin}
-                            onChange={(e) =>
-                              handleStopFieldChange(idx, 'origin', e.target.value)
-                            }
-                            placeholder="เลือกหรือพิมพ์สถานที่"
-                            className={`w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none ${
-                              idx > 0 ? 'bg-slate-50' : 'bg-white'
-                            }`}
-                          />
-                        </div>
-
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold text-slate-600">
-                            จุดหมายปลายทาง (destination) *
-                          </label>
-                          <input
-                            type="text"
-                            list="locations-list"
-                            required
-                            value={stop.destination}
-                            onChange={(e) =>
-                              handleStopFieldChange(idx, 'destination', e.target.value)
-                            }
-                            placeholder="เลือกหรือพิมพ์สถานที่"
-                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-600">
-                              ระยะทาง (km) *
+                              แผนกผู้ขอใช้บริการ *
                             </label>
                             <input
-                              type="number"
-                              step="0.1"
-                              min="0"
+                              type="text"
+                              list="department-suggestions"
                               required
-                              value={stop.distance_km}
+                              value={stop.department}
                               onChange={(e) =>
-                                handleStopFieldChange(idx, 'distance_km', e.target.value)
+                                handleStopFieldChange(idx, 'department', e.target.value)
                               }
-                              placeholder="1.2"
+                              placeholder="เช่น บัญชีและการเงิน"
+                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              รายละเอียดงาน *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={stop.task_detail}
+                              onChange={(e) =>
+                                handleStopFieldChange(idx, 'task_detail', e.target.value)
+                              }
+                              placeholder="เช่น ฝาก - ถอน BBL (6 รายการ)"
                               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                             />
                           </div>
 
                           <div>
                             <label className="mb-1 block text-xs font-semibold text-slate-600">
-                              กำหนดเสร็จ *
+                              จุดเริ่มต้น (origin) *
                             </label>
                             <input
-                              type="time"
+                              type="text"
+                              list="locations-list"
                               required
-                              value={stop.due_time}
+                              value={stop.origin}
                               onChange={(e) =>
-                                handleStopFieldChange(idx, 'due_time', e.target.value)
+                                handleStopFieldChange(idx, 'origin', e.target.value)
                               }
+                              placeholder="เลือกหรือพิมพ์สถานที่"
+                              className={`w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none ${
+                                idx > 0 ? 'bg-slate-50' : 'bg-white'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-600">
+                              จุดหมายปลายทาง (destination) *
+                            </label>
+                            <input
+                              type="text"
+                              list="locations-list"
+                              required
+                              value={stop.destination}
+                              onChange={(e) =>
+                                handleStopFieldChange(idx, 'destination', e.target.value)
+                              }
+                              placeholder="เลือกหรือพิมพ์สถานที่"
                               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                             />
                           </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                ระยะทาง (km) *
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                required
+                                value={stop.distance_km}
+                                onChange={(e) =>
+                                  handleStopFieldChange(idx, 'distance_km', e.target.value)
+                                }
+                                placeholder={isCalculating ? 'กำลังคำนวณ...' : '1.2'}
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                                กำหนดเสร็จ *
+                              </label>
+                              <input
+                                type="time"
+                                required
+                                value={stop.due_time}
+                                onChange={(e) =>
+                                  handleStopFieldChange(idx, 'due_time', e.target.value)
+                                }
+                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                              />
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
 
                 <button
@@ -1569,21 +1822,17 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 4: Master Locations Management (Phase 2) */}
+        {/* TAB 4: Coordinate-based Locations Management */}
         {activeTab === 'locations' && (
           <section className="mx-auto max-w-4xl space-y-6">
-            {/* Add Location Form */}
-            <form
-              onSubmit={handleCreateLocation}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-            >
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">
-                    จัดการสถานที่ประจำ (Locations)
+                    จัดการสถานที่ (Locations) และพิกัดแผนที่
                   </h2>
                   <p className="mt-0.5 text-sm text-slate-500">
-                    เพิ่มหรือลบรายชื่อสถานที่ประจำและระยะทางมาตรฐานจาก TPP เพื่อใช้ดึงค่าอัตโนมัติในหน้าเพิ่มรอบวิ่ง
+                    เพิ่มสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการค้นหาชื่อสถานที่ หรือวางลิงก์ Google Maps เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
                   </p>
                 </div>
                 <button
@@ -1599,7 +1848,7 @@ export default function App() {
 
               {locationFeedback.text && (
                 <div
-                  className={`mb-4 rounded-xl border px-4 py-3 text-sm font-medium ${
+                  className={`mb-5 rounded-xl border px-4 py-3 text-sm font-medium ${
                     locationFeedback.type === 'success'
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                       : 'border-red-200 bg-red-50 text-red-700'
@@ -1609,10 +1858,110 @@ export default function App() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-end">
-                <div className="sm:col-span-6">
+              {/* Two Coordinate Extraction Helpers */}
+              <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {/* Method A: Nominatim Search */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Search className="h-3.5 w-3.5 text-blue-600" />
+                    <span>วิธีที่ 1: ค้นหาชื่อสถานที่ (OpenStreetMap Nominatim)</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={placeQuery}
+                      onChange={(e) => setPlaceQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleSearchNominatim()
+                        }
+                      }}
+                      placeholder="เช่น ธนาคารกรุงเทพ บางพลี, ไปรษณีย์ บางพลี"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingPlace || !placeQuery.trim()}
+                      onClick={handleSearchNominatim}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {searchingPlace ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Search className="h-3.5 w-3.5" />
+                      )}
+                      <span>ค้นหาพิกัด</span>
+                    </button>
+                  </div>
+
+                  {placeResults.length > 0 && (
+                    <ul className="mt-2.5 max-h-52 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+                      {placeResults.map((item) => (
+                        <li key={item.place_id}>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectNominatimResult(item)}
+                            className="flex w-full items-start justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-blue-50"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-slate-900">
+                                {item.name || item.display_name?.split(',')[0]}
+                              </div>
+                              <div className="line-clamp-2 text-[11px] text-slate-500">
+                                {item.display_name}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
+                              {Number(item.lat).toFixed(4)}, {Number(item.lon).toFixed(4)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Method B: Google Maps URL Parser */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Link2 className="h-3.5 w-3.5 text-blue-600" />
+                    <span>วิธีที่ 2: วางลิงก์ Google Maps (ดึง Lat/Lng อัตโนมัติ)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={mapsUrlInput}
+                    onChange={(e) => handleGoogleMapsUrlChange(e.target.value)}
+                    placeholder="วาง URL เช่น https://www.google.com/maps/place/.../@13.6580,100.7210,17z"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                  />
+                  {mapsUrlStatus ? (
+                    <p
+                      className={`mt-2 text-xs font-medium ${
+                        mapsUrlStatus.startsWith('ดึงพิกัดสำเร็จ')
+                          ? 'text-emerald-700'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      {mapsUrlStatus}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      รองรับ URL ที่มี <code>@lat,lng</code>, <code>?q=lat,lng</code> หรือ{' '}
+                      <code>!3dlat!4dlng</code>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Save Location Form */}
+              <form
+                onSubmit={handleCreateLocation}
+                className="grid grid-cols-1 gap-4 rounded-xl border border-blue-100 bg-blue-50/40 p-4 sm:grid-cols-12 sm:items-end"
+              >
+                <div className="sm:col-span-5">
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    ชื่อสถานที่ (name) *
+                    ชื่อสถานที่สำหรับแสดงในระบบ (name) *
                   </label>
                   <input
                     type="text"
@@ -1620,23 +1969,37 @@ export default function App() {
                     value={newLocationName}
                     onChange={(e) => setNewLocationName(e.target.value)}
                     placeholder="เช่น ธ.กสิกรไทย, ไปรษณีย์ไทย บางพลี 202"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                   />
                 </div>
 
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    ระยะทางมาตรฐานจาก TPP (km) *
+                    Latitude (lat) *
                   </label>
                   <input
                     type="number"
-                    step="0.1"
-                    min="0"
+                    step="any"
                     required
-                    value={newLocationKm}
-                    onChange={(e) => setNewLocationKm(e.target.value)}
-                    placeholder="2.5"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    value={newLocationLat}
+                    onChange={(e) => setNewLocationLat(e.target.value)}
+                    placeholder="13.6615"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Longitude (lng) *
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={newLocationLng}
+                    onChange={(e) => setNewLocationLng(e.target.value)}
+                    placeholder="100.7285"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                   />
                 </div>
 
@@ -1654,13 +2017,13 @@ export default function App() {
                     ) : (
                       <>
                         <Plus className="h-4 w-4" />
-                        <span>เพิ่มสถานที่</span>
+                        <span>บันทึกสถานที่</span>
                       </>
                     )}
                   </button>
                 </div>
-              </div>
-            </form>
+              </form>
+            </div>
 
             {/* Locations List */}
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -1685,15 +2048,16 @@ export default function App() {
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-600">
-                        <th className="px-5 py-3 w-14 text-center">#</th>
+                        <th className="w-14 px-5 py-3 text-center">#</th>
                         <th className="px-5 py-3">ชื่อสถานที่</th>
-                        <th className="px-5 py-3 text-right">ระยะทางมาตรฐาน (km)</th>
-                        <th className="px-5 py-3 text-center w-28">จัดการ</th>
+                        <th className="px-5 py-3">พิกัด (Lat, Lng)</th>
+                        <th className="w-28 px-5 py-3 text-center">จัดการ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {locations.map((loc, idx) => {
                         const isDeleting = deletingLocationId === loc.id
+                        const validCoords = hasValidCoordinates(loc)
                         return (
                           <tr key={loc.id} className="hover:bg-slate-50">
                             <td className="px-5 py-3 text-center text-xs font-semibold text-slate-400">
@@ -1702,8 +2066,22 @@ export default function App() {
                             <td className="px-5 py-3 font-semibold text-slate-900">
                               {loc.name}
                             </td>
-                            <td className="px-5 py-3 text-right font-medium text-blue-700 tabular-nums">
-                              {Number(loc.default_km_from_tpp).toFixed(1)} km
+                            <td className="px-5 py-3 text-xs text-slate-600 tabular-nums">
+                              {validCoords ? (
+                                <a
+                                  href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100"
+                                >
+                                  <span>
+                                    {Number(loc.lat).toFixed(4)}, {Number(loc.lng).toFixed(4)}
+                                  </span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ) : (
+                                <span className="text-slate-400">ไม่มีพิกัด</span>
+                              )}
                             </td>
                             <td className="px-5 py-3 text-center">
                               <button
