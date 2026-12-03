@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Building2,
-  Calendar,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -11,6 +10,7 @@ import {
   LogOut,
   MapPin,
   Navigation,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -30,6 +30,10 @@ import PodUploadModal from './components/PodUploadModal'
 import PhotoLightboxModal from './components/PhotoLightboxModal'
 import AdminSettingsTab from './components/AdminSettingsTab'
 import LocationsTab from './components/LocationsTab'
+import DatePickerField from './components/DatePickerField'
+import TimePicker24H from './components/TimePicker24H'
+import EditTripModal from './components/EditTripModal'
+import EditStopModal from './components/EditStopModal'
 import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
@@ -49,28 +53,6 @@ import {
 } from './utils/dateTime'
 
 const ROLE_STORAGE_KEY = 'tpp_messenger_role'
-
-function DatePickerField({ value, onChange, required = false, className = '' }) {
-  const inputRef = useRef(null)
-  return (
-    <div
-      onClick={() => inputRef.current?.showPicker?.()}
-      className={`relative inline-flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 transition hover:border-blue-400 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-200 ${className}`}
-    >
-      <span className="tabular-nums">{formatDateDDMMYYYY(value)}</span>
-      <Calendar className="h-4 w-4 shrink-0 text-blue-600" />
-      <input
-        ref={inputRef}
-        type="date"
-        required={required}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label="เลือกวันที่"
-        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-      />
-    </div>
-  )
-}
 
 function getInitialStoredRole() {
   try {
@@ -97,6 +79,9 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const [deletingTripId, setDeletingTripId] = useState(null)
+  const [deletingStopId, setDeletingStopId] = useState(null)
+  const [editingTrip, setEditingTrip] = useState(null)
+  const [editingStopTarget, setEditingStopTarget] = useState(null)
 
   // POD modal & Lightbox preview state
   const [podTarget, setPodTarget] = useState(null)
@@ -330,6 +315,8 @@ export default function App() {
     setActiveTab('operations')
     setInsertStopTripId(null)
     setPodTarget(null)
+    setEditingTrip(null)
+    setEditingStopTarget(null)
     try {
       sessionStorage.removeItem(ROLE_STORAGE_KEY)
     } catch {
@@ -524,6 +511,112 @@ export default function App() {
     } finally {
       setDeletingTripId(null)
     }
+  }
+
+  async function handleDeleteSingleStop(trip, stop) {
+    if (!canManageTrips || deletingStopId) return
+    const isLastStop = trip.trip_stops.length <= 1
+    const confirmMsg = isLastStop
+      ? `จุดแวะที่ ${stop.stop_order} (${stop.destination}) เป็นจุดสุดท้ายของรอบวิ่ง หากลบจะลบรอบวิ่งเวลา ${formatTime24H(
+          trip.departure_time,
+        )} นี้ทั้งหมด ต้องการลบใช่หรือไม่?`
+      : `ยืนยันลบจุดแวะที่ ${stop.stop_order} (${stop.destination}) ใช่หรือไม่?`
+
+    if (!window.confirm(confirmMsg)) return
+
+    setDeletingStopId(stop.id)
+    setErrorMessage('')
+    try {
+      const { error: delStopError } = await supabase
+        .from('trip_stops')
+        .delete()
+        .eq('id', stop.id)
+      if (delStopError) throw delStopError
+
+      if (isLastStop) {
+        const { error: delTripError } = await supabase
+          .from('trips')
+          .delete()
+          .eq('id', trip.id)
+        if (delTripError) throw delTripError
+
+        setTrips((prev) => prev.filter((t) => t.id !== trip.id))
+        if (insertStopTripId === trip.id) setInsertStopTripId(null)
+        return
+      }
+
+      const remaining = trip.trip_stops
+        .filter((s) => s.id !== stop.id)
+        .map((s, idx) => ({ ...s, stop_order: idx + 1 }))
+
+      const reindexPayload = remaining.map((s) => ({
+        id: s.id,
+        trip_id: trip.id,
+        stop_order: s.stop_order,
+        department: s.department,
+        task_detail: s.task_detail,
+        origin: s.origin,
+        destination: s.destination,
+        distance_km: s.distance_km,
+        due_time: s.due_time,
+        status: s.status,
+        completed_at: s.completed_at,
+        photo_url: s.photo_url,
+      }))
+
+      const { error: upsertError } = await supabase
+        .from('trip_stops')
+        .upsert(reindexPayload, { onConflict: 'id' })
+      if (upsertError) throw upsertError
+
+      const allDone = remaining.every((s) => s.status === 'completed')
+      const nextTripStatus = allDone ? 'completed' : 'in_progress'
+
+      if (trip.status !== nextTripStatus) {
+        const { error: tripError } = await supabase
+          .from('trips')
+          .update({ status: nextTripStatus })
+          .eq('id', trip.id)
+        if (tripError) throw tripError
+      }
+
+      setTrips((prev) =>
+        prev.map((t) =>
+          t.id === trip.id
+            ? { ...t, status: nextTripStatus, trip_stops: remaining }
+            : t,
+        ),
+      )
+    } catch (err) {
+      setErrorMessage(err.message || 'ไม่สามารถลบจุดแวะได้')
+    } finally {
+      setDeletingStopId(null)
+    }
+  }
+
+  async function handleTripEdited(newTripDate) {
+    setEditingTrip(null)
+    if (newTripDate === selectedDate) {
+      await fetchTrips(selectedDate)
+    } else {
+      setSelectedDate(newTripDate)
+    }
+  }
+
+  function handleStopEdited(tripId, updatedStop, nextTripStatus) {
+    setEditingStopTarget(null)
+    setTrips((prev) =>
+      prev.map((t) => {
+        if (t.id !== tripId) return t
+        return {
+          ...t,
+          status: nextTripStatus,
+          trip_stops: t.trip_stops.map((s) =>
+            s.id === updatedStop.id ? updatedStop : s,
+          ),
+        }
+      }),
+    )
   }
 
   function handleOpenInsertStop(trip) {
@@ -1116,20 +1209,31 @@ export default function App() {
                               {badge.label}
                             </span>
                             {canManageTrips && (
-                              <button
-                                type="button"
-                                disabled={isDeletingTrip}
-                                onClick={() => handleDeleteTrip(trip)}
-                                title="ลบรอบวิ่งนี้"
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
-                              >
-                                {isDeletingTrip ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                )}
-                                <span>ลบรอบวิ่ง</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTrip(trip)}
+                                  title="แก้ไขรอบวิ่งและจุดแวะ"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/30"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>แก้ไข</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeletingTrip}
+                                  onClick={() => handleDeleteTrip(trip)}
+                                  title="ลบรอบวิ่งนี้"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
+                                >
+                                  {isDeletingTrip ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>ลบรอบวิ่ง</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -1183,7 +1287,7 @@ export default function App() {
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-2 text-xs text-slate-500">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-slate-500">
                                   <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
                                     <Route className="h-3 w-3 text-blue-600" />
                                     {Number(stop.distance_km).toFixed(1)} km
@@ -1192,6 +1296,35 @@ export default function App() {
                                     <Clock className="h-3 w-3" />
                                     กำหนด {formatTime24H(stop.due_time)}
                                   </span>
+                                  {canManageTrips && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingStopTarget({ trip, stop })
+                                        }
+                                        title="แก้ไขจุดแวะนี้"
+                                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={deletingStopId === stop.id}
+                                        onClick={() =>
+                                          handleDeleteSingleStop(trip, stop)
+                                        }
+                                        title="ลบจุดแวะนี้"
+                                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                      >
+                                        {deletingStopId === stop.id ? (
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        )}
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </div>
 
@@ -1308,16 +1441,16 @@ export default function App() {
 
                                 <div>
                                   <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                    กำหนดเสร็จ *
+                                    กำหนดเสร็จ (24 ชม.) *
                                   </label>
-                                  <input
-                                    type="time"
+                                  <TimePicker24H
                                     required
+                                    compact
                                     value={insertStopForm.due_time}
-                                    onChange={(e) =>
-                                      handleInsertStopFieldChange('due_time', e.target.value)
+                                    onChange={(val) =>
+                                      handleInsertStopFieldChange('due_time', val)
                                     }
-                                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                    className="w-full justify-center"
                                   />
                                 </div>
 
@@ -1501,6 +1634,11 @@ export default function App() {
                       <th className="border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
                         สถานะ/เวลาจริง
                       </th>
+                      {canManageTrips && (
+                        <th className="no-print border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                          จัดการจุดแวะ
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1517,9 +1655,30 @@ export default function App() {
                               <div className="text-[11px] text-slate-500">
                                 {trip.messenger_name}
                               </div>
+                              {canManageTrips && (
+                                <div className="no-print mt-1.5 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingTrip(trip)}
+                                    className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200"
+                                  >
+                                    <Pencil className="h-2.5 w-2.5" />
+                                    <span>แก้ไข</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingTripId === trip.id}
+                                    onClick={() => handleDeleteTrip(trip)}
+                                    className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
+                                  >
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                    <span>ลบรอบ</span>
+                                  </button>
+                                </div>
+                              )}
                             </td>
                             <td
-                              colSpan={6}
+                              colSpan={canManageTrips ? 7 : 6}
                               className="border border-slate-300 px-3 py-2 text-center text-slate-400"
                             >
                               ยังไม่มีรายการจุดแวะ
@@ -1554,6 +1713,29 @@ export default function App() {
                                   <div className="mt-0.5 text-[11px] text-slate-500">
                                     {trip.messenger_name}
                                   </div>
+                                  {canManageTrips && (
+                                    <div className="no-print mt-1.5 flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingTrip(trip)}
+                                        title="แก้ไขรอบวิ่งนี้"
+                                        className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200"
+                                      >
+                                        <Pencil className="h-2.5 w-2.5" />
+                                        <span>แก้ไข</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={deletingTripId === trip.id}
+                                        onClick={() => handleDeleteTrip(trip)}
+                                        title="ลบรอบวิ่งนี้"
+                                        className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
+                                      >
+                                        <Trash2 className="h-2.5 w-2.5" />
+                                        <span>ลบรอบ</span>
+                                      </button>
+                                    </div>
+                                  )}
                                 </td>
                               </>
                             )}
@@ -1611,6 +1793,37 @@ export default function App() {
                                 </span>
                               )}
                             </td>
+                            {canManageTrips && (
+                              <td className="no-print border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingStopTarget({ trip, stop })
+                                    }
+                                    title="แก้ไขจุดแวะนี้"
+                                    className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingStopId === stop.id}
+                                    onClick={() =>
+                                      handleDeleteSingleStop(trip, stop)
+                                    }
+                                    title="ลบจุดแวะนี้"
+                                    className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                  >
+                                    {deletingStopId === stop.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                            )}
                           </tr>
                         )
                       })
@@ -1631,6 +1844,9 @@ export default function App() {
                       <td colSpan={2} className="border border-slate-300 px-3 py-2.5 text-center">
                         สำเร็จ {summaryStats.completedStops}/{summaryStats.totalStops} งาน
                       </td>
+                      {canManageTrips && (
+                        <td className="no-print border border-slate-300 px-3 py-2.5" />
+                      )}
                     </tr>
                   </tfoot>
                 </table>
@@ -1692,14 +1908,13 @@ export default function App() {
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    เวลาออกจากบริษัท *
+                    เวลาออกจากบริษัท (24 ชม.) *
                   </label>
-                  <input
-                    type="time"
+                  <TimePicker24H
                     required
                     value={departureTime}
-                    onChange={(e) => setDepartureTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    onChange={setDepartureTime}
+                    className="w-full justify-center"
                   />
                 </div>
 
@@ -1862,16 +2077,15 @@ export default function App() {
 
                             <div>
                               <label className="mb-1 block text-xs font-semibold text-slate-600">
-                                กำหนดเสร็จ *
+                                กำหนดเสร็จ (24 ชม.) *
                               </label>
-                              <input
-                                type="time"
+                              <TimePicker24H
                                 required
                                 value={stop.due_time}
-                                onChange={(e) =>
-                                  handleStopFieldChange(idx, 'due_time', e.target.value)
+                                onChange={(val) =>
+                                  handleStopFieldChange(idx, 'due_time', val)
                                 }
-                                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                                className="w-full justify-center"
                               />
                             </div>
                           </div>
@@ -1976,6 +2190,22 @@ export default function App() {
       <PhotoLightboxModal
         photo={previewPhoto}
         onClose={() => setPreviewPhoto(null)}
+      />
+
+      {/* Edit Trip & Stops Modal (Staff & Admin) */}
+      <EditTripModal
+        trip={editingTrip}
+        locations={locations}
+        onSaved={handleTripEdited}
+        onClose={() => setEditingTrip(null)}
+      />
+
+      {/* Quick Edit Single Stop Modal (Staff & Admin) */}
+      <EditStopModal
+        target={editingStopTarget}
+        locations={locations}
+        onSaved={handleStopEdited}
+        onClose={() => setEditingStopTarget(null)}
       />
     </div>
   )
