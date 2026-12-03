@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  LayoutDashboard,
   Loader2,
   LogOut,
   MapPin,
@@ -34,6 +35,7 @@ import EditStopModal from './components/EditStopModal'
 import ReportTab from './components/ReportTab'
 import MessengerSelectField from './components/MessengerSelectField'
 import MessengerMobileView from './components/MessengerMobileView'
+import DashboardView from './components/DashboardView'
 import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
@@ -77,7 +79,12 @@ export default function App() {
   const [userRole, setUserRole] = useState(getInitialStoredRole)
   const [pendingRoleForPin, setPendingRoleForPin] = useState(null)
 
-  const [activeTab, setActiveTab] = useState('operations')
+  const [activeTab, setActiveTab] = useState(() => {
+    const initialRole = getInitialStoredRole()
+    return initialRole === 'staff' || initialRole === 'admin'
+      ? 'dashboard'
+      : 'operations'
+  })
   const [selectedDate, setSelectedDate] = useState(getLocalTodayString)
   const [trips, setTrips] = useState([])
   const [loading, setLoading] = useState(true)
@@ -286,7 +293,7 @@ export default function App() {
 
   function enterRole(role) {
     setUserRole(role)
-    setActiveTab('operations')
+    setActiveTab(role === 'staff' || role === 'admin' ? 'dashboard' : 'operations')
     try {
       sessionStorage.setItem(ROLE_STORAGE_KEY, role)
     } catch {
@@ -1150,6 +1157,19 @@ export default function App() {
             <nav className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 sm:flex sm:flex-wrap sm:items-center">
               <button
                 type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === 'dashboard'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutDashboard className="h-4 w-4 shrink-0" />
+                <span className="truncate">Dashboard</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab('operations')}
                 className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                   activeTab === 'operations'
@@ -1213,6 +1233,21 @@ export default function App() {
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
+        )}
+
+        {/* VIEW 0: Staff & Admin Dashboard */}
+        {canManageTrips && activeTab === 'dashboard' && (
+          <DashboardView
+            fuelRate={fuelRate}
+            appSettings={appSettings}
+            isAdmin={isAdmin}
+            refreshSignal={reportRefreshSignal}
+            onGoToOperations={(dateStr) => {
+              if (dateStr) setSelectedDate(dateStr)
+              setActiveTab('operations')
+            }}
+            onGoToSettings={() => setActiveTab('settings')}
+          />
         )}
 
         {/* VIEW 1A: Dedicated Mobile Messenger View */}
