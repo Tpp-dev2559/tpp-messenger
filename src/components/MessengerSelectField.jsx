@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 const CUSTOM_OPTION_VALUE = '__CUSTOM__'
 
@@ -6,24 +6,40 @@ export default function MessengerSelectField({
   value = '',
   onChange,
   messengerList = [],
+  currentAssignedName = '',
   required = false,
   className = '',
 }) {
-  const inMasterList = messengerList.includes(value)
-  const [customMode, setCustomMode] = useState(Boolean(value && !inMasterList))
+  const options = useMemo(() => {
+    const items = messengerList.map((name) => ({
+      value: name,
+      label: name,
+    }))
+    const assigned = String(currentAssignedName || '').trim()
+    if (assigned && !messengerList.includes(assigned)) {
+      items.unshift({
+        value: assigned,
+        label: `${assigned} (ปิดใช้งาน)`,
+      })
+    }
+    return items
+  }, [messengerList, currentAssignedName])
+
+  const inOptionsList = options.some((opt) => opt.value === value)
+  const [customMode, setCustomMode] = useState(Boolean(value && !inOptionsList))
 
   useEffect(() => {
-    if (value && !messengerList.includes(value)) {
+    if (value && !options.some((opt) => opt.value === value)) {
       setCustomMode(true)
-    } else if (inMasterList) {
+    } else if (inOptionsList) {
       setCustomMode(false)
     }
-  }, [value, messengerList, inMasterList])
+  }, [value, options, inOptionsList])
 
   function handleSelectChange(selected) {
     if (selected === CUSTOM_OPTION_VALUE) {
       setCustomMode(true)
-      if (messengerList.includes(value)) {
+      if (options.some((opt) => opt.value === value)) {
         onChange('')
       }
       return
@@ -43,9 +59,9 @@ export default function MessengerSelectField({
         <option value="" disabled>
           -- เลือกพนักงานส่งเอกสาร --
         </option>
-        {messengerList.map((name) => (
-          <option key={name} value={name}>
-            {name}
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
           </option>
         ))}
         <option value={CUSTOM_OPTION_VALUE}>+ พิมพ์ชื่อพนักงานเอง...</option>

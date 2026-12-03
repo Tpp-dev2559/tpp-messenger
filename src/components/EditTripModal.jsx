@@ -405,6 +405,7 @@ export default function EditTripModal({
                   value={messengerName}
                   onChange={setMessengerName}
                   messengerList={messengerList}
+                  currentAssignedName={trip?.messenger_name || ''}
                 />
               </div>
             </div>

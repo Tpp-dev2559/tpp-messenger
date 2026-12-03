@@ -43,6 +43,7 @@ import {
   fetchOsrmRoadDistanceKm,
   findLocationByName,
   hasValidCoordinates,
+  parseActiveMessengerList,
   parseFuelRate,
   parseMessengerList,
   ROLE_META,
@@ -332,10 +333,22 @@ export default function App() {
     () => parseMessengerList(appSettings.messenger_list),
     [appSettings.messenger_list],
   )
+  const activeMessengerList = useMemo(
+    () => parseActiveMessengerList(appSettings.messenger_list),
+    [appSettings.messenger_list],
+  )
   const fuelRate = useMemo(
     () => parseFuelRate(appSettings.fuel_rate_per_km),
     [appSettings.fuel_rate_per_km],
   )
+
+  useEffect(() => {
+    if (loadingSettings || activeTab === 'add') return
+    if (activeMessengerList.length === 0) return
+    setMessengerName((prev) =>
+      prev && activeMessengerList.includes(prev) ? prev : activeMessengerList[0],
+    )
+  }, [loadingSettings, activeTab, activeMessengerList])
 
   const canManageTrips = userRole === 'staff' || userRole === 'admin'
   const isAdmin = userRole === 'admin'
@@ -1210,7 +1223,7 @@ export default function App() {
             trips={trips}
             loading={loading}
             onRefresh={() => fetchTrips(selectedDate)}
-            messengerList={messengerList}
+            activeMessengers={activeMessengerList}
             locations={locations}
             onStartCompleteStop={(trip, stop) => setPodTarget({ trip, stop })}
             onEditPhoto={(trip, stop) =>
@@ -1841,7 +1854,7 @@ export default function App() {
                     required
                     value={messengerName}
                     onChange={setMessengerName}
-                    messengerList={messengerList}
+                    messengerList={activeMessengerList}
                   />
                 </div>
               </div>
@@ -2120,7 +2133,7 @@ export default function App() {
       <EditTripModal
         trip={editingTrip}
         locations={locations}
-        messengerList={messengerList}
+        messengerList={activeMessengerList}
         isAdmin={isAdmin}
         onSaved={handleTripEdited}
         onClose={() => setEditingTrip(null)}

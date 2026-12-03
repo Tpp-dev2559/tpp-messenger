@@ -10,24 +10,58 @@ export const DEFAULT_APP_SETTINGS = {
   telegram_notify_stop_done: 'true',
   require_pod_photo: 'false',
   fuel_rate_per_km: '2.50',
-  messenger_list: '["แมสเซ็นเจอร์ 1", "แมสเซ็นเจอร์ 2"]',
+  messenger_list:
+    '[{"name":"แมสเซ็นเจอร์ 1","active":true},{"name":"แมสเซ็นเจอร์ 2","active":true}]',
 }
 
-export function parseMessengerList(rawValue) {
-  const fallback = ['แมสเซ็นเจอร์ 1', 'แมสเซ็นเจอร์ 2']
-  if (!rawValue) return fallback
+const DEFAULT_MESSENGER_ENTRIES = [
+  { name: 'แมสเซ็นเจอร์ 1', active: true },
+  { name: 'แมสเซ็นเจอร์ 2', active: true },
+]
+
+/**
+ * Parse app_settings.messenger_list supporting both:
+ * - Object array: [{ name: "...", active: true|false }]
+ * - Legacy string array: ["..."] (normalized as active: true)
+ */
+export function parseMessengerEntries(rawValue) {
+  if (!rawValue) return DEFAULT_MESSENGER_ENTRIES
   try {
     const parsed = JSON.parse(rawValue)
     if (Array.isArray(parsed)) {
-      const cleaned = parsed
-        .map((item) => String(item || '').trim())
-        .filter(Boolean)
-      return cleaned.length > 0 ? cleaned : fallback
+      const seen = new Set()
+      const entries = []
+      for (const item of parsed) {
+        let name = ''
+        let active = true
+        if (typeof item === 'string') {
+          name = item.trim()
+        } else if (item && typeof item === 'object') {
+          name = String(item.name || '').trim()
+          active = item.active !== false
+        }
+        if (!name) continue
+        const key = name.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        entries.push({ name, active })
+      }
+      return entries.length > 0 ? entries : DEFAULT_MESSENGER_ENTRIES
     }
   } catch {
     // Fall back to default messenger list
   }
-  return fallback
+  return DEFAULT_MESSENGER_ENTRIES
+}
+
+export function parseMessengerList(rawValue) {
+  return parseMessengerEntries(rawValue).map((entry) => entry.name)
+}
+
+export function parseActiveMessengerList(rawValue) {
+  return parseMessengerEntries(rawValue)
+    .filter((entry) => entry.active)
+    .map((entry) => entry.name)
 }
 
 export function parseFuelRate(rawValue) {

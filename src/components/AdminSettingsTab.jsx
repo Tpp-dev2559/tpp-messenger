@@ -18,7 +18,7 @@ import { supabase } from '../supabaseClient'
 import {
   extractStoragePathFromUrl,
   parseFuelRate,
-  parseMessengerList,
+  parseMessengerEntries,
   sendTelegramMessage,
 } from '../utils/helpers'
 import { formatDateDDMMYYYY, formatTime24H } from '../utils/dateTime'
@@ -79,7 +79,7 @@ export default function AdminSettingsTab({
     setSaveFeedback({ type: '', text: '' })
   }
 
-  const messengerList = parseMessengerList(draft.messenger_list)
+  const messengerEntries = parseMessengerEntries(draft.messenger_list)
 
   async function persistSingleSetting(key, value) {
     const nowIso = new Date().toISOString()
@@ -99,7 +99,11 @@ export default function AdminSettingsTab({
     setMessengerFeedback({ type: '', text: '' })
     if (!trimmed) return
 
-    if (messengerList.some((m) => m.toLowerCase() === trimmed.toLowerCase())) {
+    if (
+      messengerEntries.some(
+        (m) => m.name.toLowerCase() === trimmed.toLowerCase(),
+      )
+    ) {
       setMessengerFeedback({
         type: 'error',
         text: `มีชื่อ "${trimmed}" อยู่ในรายการแล้ว`,
@@ -109,12 +113,12 @@ export default function AdminSettingsTab({
 
     setSavingMessengerList(true)
     try {
-      const nextList = [...messengerList, trimmed]
+      const nextList = [...messengerEntries, { name: trimmed, active: true }]
       await persistSingleSetting('messenger_list', JSON.stringify(nextList))
       setNewMessengerName('')
       setMessengerFeedback({
         type: 'success',
-        text: `เพิ่ม "${trimmed}" เรียบร้อยแล้ว`,
+        text: `เพิ่ม "${trimmed}" (ปฏิบัติงาน) เรียบร้อยแล้ว`,
       })
     } catch (err) {
       setMessengerFeedback({
@@ -126,22 +130,56 @@ export default function AdminSettingsTab({
     }
   }
 
+  async function handleToggleMessengerActive(nameToToggle) {
+    setMessengerFeedback({ type: '', text: '' })
+    const target = messengerEntries.find((entry) => entry.name === nameToToggle)
+    if (!target) return
+
+    const nextActive = !target.active
+    setSavingMessengerList(true)
+    try {
+      const nextList = messengerEntries.map((entry) =>
+        entry.name === nameToToggle ? { ...entry, active: nextActive } : entry,
+      )
+      await persistSingleSetting('messenger_list', JSON.stringify(nextList))
+      setMessengerFeedback({
+        type: 'success',
+        text: nextActive
+          ? `เปิดสถานะปฏิบัติงาน (Active) ของ "${nameToToggle}" แล้ว`
+          : `ปิดใช้งาน (Inactive) "${nameToToggle}" แล้ว — ข้อมูลประวัติเดิมยังคงอยู่ครบถ้วน`,
+      })
+    } catch (err) {
+      setMessengerFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถเปลี่ยนสถานะพนักงานได้',
+      })
+    } finally {
+      setSavingMessengerList(false)
+    }
+  }
+
   async function handleDeleteMessenger(nameToRemove) {
     setMessengerFeedback({ type: '', text: '' })
-    if (messengerList.length <= 1) {
+    if (messengerEntries.length <= 1) {
       setMessengerFeedback({
         type: 'error',
         text: 'ต้องมีรายชื่อพนักงานส่งเอกสารอย่างน้อย 1 คน',
       })
       return
     }
-    if (!window.confirm(`ยืนยันลบ "${nameToRemove}" ออกจากรายชื่อพนักงานประจำใช่หรือไม่?`)) {
+    if (
+      !window.confirm(
+        `ยืนยันลบ "${nameToRemove}" ออกจากรายชื่อพนักงานประจำใช่หรือไม่?\n(ข้อมูลรอบวิ่งและรายงานย้อนหลังยังคงอยู่ครบถ้วน หรือแนะนำให้ใช้การปิดใช้งานแทน)`,
+      )
+    ) {
       return
     }
 
     setSavingMessengerList(true)
     try {
-      const nextList = messengerList.filter((name) => name !== nameToRemove)
+      const nextList = messengerEntries.filter(
+        (entry) => entry.name !== nameToRemove,
+      )
       await persistSingleSetting('messenger_list', JSON.stringify(nextList))
       setMessengerFeedback({
         type: 'success',
@@ -617,7 +655,7 @@ export default function AdminSettingsTab({
                 {isAdmin ? '4. ' : '1. '}รายชื่อพนักงานส่งเอกสาร (Master Messengers)
               </h3>
               <p className="text-xs text-slate-500">
-                กำหนดรายชื่อพนักงานมาตรฐานสำหรับเลือกในฟอร์มเพิ่มและแก้ไขรอบวิ่ง
+                เปิด/ปิดสถานะพนักงาน (Active/Inactive) สำหรับหน้าสร้างรอบวิ่งและคิวงานมือถือ
               </p>
             </div>
           </div>
@@ -664,26 +702,71 @@ export default function AdminSettingsTab({
           )}
 
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50">
-            {messengerList.map((name, idx) => (
+            {messengerEntries.map((entry, idx) => (
               <li
-                key={name}
-                className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm"
+                key={entry.name}
+                className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition ${
+                  entry.active ? '' : 'bg-slate-100/70'
+                }`}
               >
-                <div className="flex items-center gap-2 font-semibold text-slate-800">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-blue-700">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                      entry.active
+                        ? 'bg-blue-100 text-blue-700'
+                        : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
                     {idx + 1}
                   </span>
-                  <span>{name}</span>
+                  <span
+                    className={`truncate font-semibold ${
+                      entry.active ? 'text-slate-800' : 'text-slate-400 line-through'
+                    }`}
+                  >
+                    {entry.name}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      entry.active
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-500'
+                    }`}
+                  >
+                    {entry.active ? 'ปฏิบัติงาน (Active)' : 'ปิดใช้งาน (Inactive)'}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={savingMessengerList}
-                  onClick={() => handleDeleteMessenger(name)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>ลบ</span>
-                </button>
+
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={entry.active}
+                    aria-label={`เปลี่ยนสถานะของ ${entry.name}`}
+                    title={entry.active ? 'คลิกเพื่อปิดใช้งาน (Inactive)' : 'คลิกเพื่อเปิดใช้งาน (Active)'}
+                    disabled={savingMessengerList}
+                    onClick={() => handleToggleMessengerActive(entry.name)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                      entry.active ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                        entry.active ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingMessengerList}
+                    onClick={() => handleDeleteMessenger(entry.name)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>ลบ</span>
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
