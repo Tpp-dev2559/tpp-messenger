@@ -108,13 +108,58 @@ export default function EditStopModal({ target, locations, onSaved, onClose }) {
 
       if (stopError) throw stopError
 
-      const updatedStops = trip.trip_stops.map((s) =>
+      let updatedStops = trip.trip_stops.map((s) =>
         s.id === stop.id ? updatedStop : s,
       )
+
+      // If destination changed and there is a following stop, chain its origin & recalculate OSRM
+      const currentIdx = updatedStops.findIndex((s) => s.id === stop.id)
+      const trimmedNewDest = form.destination.trim()
+      if (
+        currentIdx !== -1 &&
+        currentIdx + 1 < updatedStops.length &&
+        updatedStops[currentIdx + 1].origin !== trimmedNewDest
+      ) {
+        const nextStop = updatedStops[currentIdx + 1]
+        let nextDistanceKm = nextStop.distance_km
+        const originLoc = findLocationByName(trimmedNewDest, locations)
+        const destLoc = findLocationByName(nextStop.destination, locations)
+        if (hasValidCoordinates(originLoc) && hasValidCoordinates(destLoc)) {
+          try {
+            nextDistanceKm = Number(
+              await fetchOsrmRoadDistanceKm(originLoc, destLoc),
+            )
+          } catch {
+            // Keep existing distance if OSRM request fails
+          }
+        }
+
+        const { data: chainedNextStop, error: nextStopErr } = await supabase
+          .from('trip_stops')
+          .update({
+            origin: trimmedNewDest,
+            distance_km: nextDistanceKm,
+          })
+          .eq('id', nextStop.id)
+          .select()
+          .single()
+
+        if (!nextStopErr && chainedNextStop) {
+          updatedStops = updatedStops.map((s) =>
+            s.id === nextStop.id ? chainedNextStop : s,
+          )
+        }
+      }
+
       const allDone =
         updatedStops.length > 0 &&
         updatedStops.every((s) => s.status === 'completed')
-      const nextTripStatus = allDone ? 'completed' : 'in_progress'
+      const anyDone = updatedStops.some((s) => s.status === 'completed')
+      const nextTripStatus = allDone
+        ? 'completed'
+        : anyDone
+          ? 'in_progress'
+          : 'pending'
 
       if (trip.status !== nextTripStatus) {
         const { error: tripError } = await supabase
@@ -125,7 +170,7 @@ export default function EditStopModal({ target, locations, onSaved, onClose }) {
         if (tripError) throw tripError
       }
 
-      onSaved(trip.id, updatedStop, nextTripStatus)
+      onSaved(trip.id, updatedStops, nextTripStatus)
     } catch (err) {
       setErrorText(err.message || 'ไม่สามารถบันทึกการแก้ไขจุดแวะได้')
     } finally {

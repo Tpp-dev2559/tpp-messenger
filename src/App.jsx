@@ -327,6 +327,19 @@ export default function App() {
   const canManageTrips = userRole === 'staff' || userRole === 'admin'
   const isAdmin = userRole === 'admin'
 
+  function canDeleteTrip(trip) {
+    if (isAdmin) return true
+    if (!canManageTrips) return false
+    if (trip.status === 'completed') return false
+    return !(trip.trip_stops || []).some((s) => s.status === 'completed')
+  }
+
+  function canDeleteStop(stop) {
+    if (isAdmin) return true
+    if (!canManageTrips) return false
+    return stop.status !== 'completed'
+  }
+
   async function triggerOsrmForStop(localId, originName, destName) {
     const originLoc = findLocationByName(originName, locations)
     const destLoc = findLocationByName(destName, locations)
@@ -479,7 +492,7 @@ export default function App() {
   }
 
   async function handleDeleteTrip(trip) {
-    if (!canManageTrips || deletingTripId) return
+    if (!canDeleteTrip(trip) || deletingTripId) return
     const confirmed = window.confirm(
       `ยืนยันลบรอบวิ่งเวลา ${formatTime24H(trip.departure_time)} (${trip.messenger_name || 'ไม่ระบุชื่อ'}) และจุดแวะทั้งหมด ${trip.trip_stops.length} จุด ใช่หรือไม่?`,
     )
@@ -514,8 +527,10 @@ export default function App() {
   }
 
   async function handleDeleteSingleStop(trip, stop) {
-    if (!canManageTrips || deletingStopId) return
+    if (!canDeleteStop(stop) || deletingStopId) return
     const isLastStop = trip.trip_stops.length <= 1
+    if (isLastStop && !canDeleteTrip(trip)) return
+
     const confirmMsg = isLastStop
       ? `จุดแวะที่ ${stop.stop_order} (${stop.destination}) เป็นจุดสุดท้ายของรอบวิ่ง หากลบจะลบรอบวิ่งเวลา ${formatTime24H(
           trip.departure_time,
@@ -545,9 +560,29 @@ export default function App() {
         return
       }
 
+      const firstOrigin = trip.trip_stops[0]?.origin || 'TPP'
       const remaining = trip.trip_stops
         .filter((s) => s.id !== stop.id)
         .map((s, idx) => ({ ...s, stop_order: idx + 1 }))
+
+      // Re-chain origins (keeping Stop 1's origin intact) and recalculate OSRM for changed legs
+      for (let i = 0; i < remaining.length; i += 1) {
+        const expectedOrigin = i === 0 ? firstOrigin : remaining[i - 1].destination
+        if (remaining[i].origin !== expectedOrigin) {
+          remaining[i].origin = expectedOrigin
+          const originLoc = findLocationByName(expectedOrigin, locations)
+          const destLoc = findLocationByName(remaining[i].destination, locations)
+          if (hasValidCoordinates(originLoc) && hasValidCoordinates(destLoc)) {
+            try {
+              remaining[i].distance_km = Number(
+                await fetchOsrmRoadDistanceKm(originLoc, destLoc),
+              )
+            } catch {
+              // Keep existing distance if OSRM request fails
+            }
+          }
+        }
+      }
 
       const reindexPayload = remaining.map((s) => ({
         id: s.id,
@@ -557,7 +592,7 @@ export default function App() {
         task_detail: s.task_detail,
         origin: s.origin,
         destination: s.destination,
-        distance_km: s.distance_km,
+        distance_km: Number(s.distance_km),
         due_time: s.due_time,
         status: s.status,
         completed_at: s.completed_at,
@@ -570,7 +605,12 @@ export default function App() {
       if (upsertError) throw upsertError
 
       const allDone = remaining.every((s) => s.status === 'completed')
-      const nextTripStatus = allDone ? 'completed' : 'in_progress'
+      const anyDone = remaining.some((s) => s.status === 'completed')
+      const nextTripStatus = allDone
+        ? 'completed'
+        : anyDone
+          ? 'in_progress'
+          : 'pending'
 
       if (trip.status !== nextTripStatus) {
         const { error: tripError } = await supabase
@@ -603,7 +643,7 @@ export default function App() {
     }
   }
 
-  function handleStopEdited(tripId, updatedStop, nextTripStatus) {
+  function handleStopEdited(tripId, updatedStops, nextTripStatus) {
     setEditingStopTarget(null)
     setTrips((prev) =>
       prev.map((t) => {
@@ -611,9 +651,7 @@ export default function App() {
         return {
           ...t,
           status: nextTripStatus,
-          trip_stops: t.trip_stops.map((s) =>
-            s.id === updatedStop.id ? updatedStop : s,
-          ),
+          trip_stops: updatedStops,
         }
       }),
     )
@@ -768,9 +806,22 @@ export default function App() {
 
   function handleRemoveStop(index) {
     if (stopsForm.length <= 1) return
+    const firstOrigin = stopsForm[0]?.origin || 'TPP'
     const filtered = stopsForm
       .filter((_, i) => i !== index)
       .map((item) => ({ ...item }))
+
+    if (index === 0 && filtered.length > 0 && filtered[0].origin !== firstOrigin) {
+      filtered[0].origin = firstOrigin
+      setStopsForm(filtered)
+      triggerOsrmForStop(
+        filtered[0].localId,
+        filtered[0].origin,
+        filtered[0].destination,
+      )
+      return
+    }
+
     if (index > 0 && index < filtered.length) {
       filtered[index].origin = filtered[index - 1].destination
       setStopsForm(filtered)
@@ -1219,20 +1270,22 @@ export default function App() {
                                   <Pencil className="h-3.5 w-3.5" />
                                   <span>แก้ไข</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeletingTrip}
-                                  onClick={() => handleDeleteTrip(trip)}
-                                  title="ลบรอบวิ่งนี้"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
-                                >
-                                  {isDeletingTrip ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>ลบรอบวิ่ง</span>
-                                </button>
+                                {canDeleteTrip(trip) && (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingTrip}
+                                    onClick={() => handleDeleteTrip(trip)}
+                                    title="ลบรอบวิ่งนี้"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-200 transition hover:bg-red-500/30 disabled:opacity-50"
+                                  >
+                                    {isDeletingTrip ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>ลบรอบวิ่ง</span>
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -1308,21 +1361,23 @@ export default function App() {
                                       >
                                         <Pencil className="h-3.5 w-3.5" />
                                       </button>
-                                      <button
-                                        type="button"
-                                        disabled={deletingStopId === stop.id}
-                                        onClick={() =>
-                                          handleDeleteSingleStop(trip, stop)
-                                        }
-                                        title="ลบจุดแวะนี้"
-                                        className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                                      >
-                                        {deletingStopId === stop.id ? (
-                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                        ) : (
-                                          <Trash2 className="h-3.5 w-3.5" />
-                                        )}
-                                      </button>
+                                      {canDeleteStop(stop) && (
+                                        <button
+                                          type="button"
+                                          disabled={deletingStopId === stop.id}
+                                          onClick={() =>
+                                            handleDeleteSingleStop(trip, stop)
+                                          }
+                                          title="ลบจุดแวะนี้"
+                                          className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                        >
+                                          {deletingStopId === stop.id ? (
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                          ) : (
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          )}
+                                        </button>
+                                      )}
                                     </>
                                   )}
                                 </div>
@@ -1665,15 +1720,17 @@ export default function App() {
                                     <Pencil className="h-2.5 w-2.5" />
                                     <span>แก้ไข</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={deletingTripId === trip.id}
-                                    onClick={() => handleDeleteTrip(trip)}
-                                    className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
-                                  >
-                                    <Trash2 className="h-2.5 w-2.5" />
-                                    <span>ลบรอบ</span>
-                                  </button>
+                                  {canDeleteTrip(trip) && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingTripId === trip.id}
+                                      onClick={() => handleDeleteTrip(trip)}
+                                      className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
+                                    >
+                                      <Trash2 className="h-2.5 w-2.5" />
+                                      <span>ลบรอบ</span>
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </td>
@@ -1724,16 +1781,18 @@ export default function App() {
                                         <Pencil className="h-2.5 w-2.5" />
                                         <span>แก้ไข</span>
                                       </button>
-                                      <button
-                                        type="button"
-                                        disabled={deletingTripId === trip.id}
-                                        onClick={() => handleDeleteTrip(trip)}
-                                        title="ลบรอบวิ่งนี้"
-                                        className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
-                                      >
-                                        <Trash2 className="h-2.5 w-2.5" />
-                                        <span>ลบรอบ</span>
-                                      </button>
+                                      {canDeleteTrip(trip) && (
+                                        <button
+                                          type="button"
+                                          disabled={deletingTripId === trip.id}
+                                          onClick={() => handleDeleteTrip(trip)}
+                                          title="ลบรอบวิ่งนี้"
+                                          className="inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-200 disabled:opacity-50"
+                                        >
+                                          <Trash2 className="h-2.5 w-2.5" />
+                                          <span>ลบรอบ</span>
+                                        </button>
+                                      )}
                                     </div>
                                   )}
                                 </td>
@@ -1806,21 +1865,23 @@ export default function App() {
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={deletingStopId === stop.id}
-                                    onClick={() =>
-                                      handleDeleteSingleStop(trip, stop)
-                                    }
-                                    title="ลบจุดแวะนี้"
-                                    className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                                  >
-                                    {deletingStopId === stop.id ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    )}
-                                  </button>
+                                  {canDeleteStop(stop) && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingStopId === stop.id}
+                                      onClick={() =>
+                                        handleDeleteSingleStop(trip, stop)
+                                      }
+                                      title="ลบจุดแวะนี้"
+                                      className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                    >
+                                      {deletingStopId === stop.id ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             )}
@@ -2196,6 +2257,7 @@ export default function App() {
       <EditTripModal
         trip={editingTrip}
         locations={locations}
+        isAdmin={isAdmin}
         onSaved={handleTripEdited}
         onClose={() => setEditingTrip(null)}
       />

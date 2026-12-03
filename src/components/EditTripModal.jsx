@@ -26,7 +26,13 @@ function makeLocalKey() {
     : `${Date.now()}-${Math.random()}`
 }
 
-export default function EditTripModal({ trip, locations, onSaved, onClose }) {
+export default function EditTripModal({
+  trip,
+  locations,
+  isAdmin = false,
+  onSaved,
+  onClose,
+}) {
   const [tripDate, setTripDate] = useState('')
   const [departureTime, setDepartureTime] = useState('')
   const [messengerName, setMessengerName] = useState('')
@@ -112,9 +118,23 @@ export default function EditTripModal({ trip, locations, onSaved, onClose }) {
     }
   }
 
-  function applyOriginChainAndRecalc(list) {
+  function applyOriginChainAndRecalc(list, preservedFirstOrigin) {
     const cloned = list.map((item) => ({ ...item }))
+    if (cloned.length === 0) return cloned
+
     if (autoChainOrigin) {
+      if (
+        preservedFirstOrigin !== undefined &&
+        cloned[0].origin !== preservedFirstOrigin
+      ) {
+        cloned[0].origin = preservedFirstOrigin
+        triggerOsrmForKey(
+          cloned[0].localKey,
+          cloned[0].origin,
+          cloned[0].destination,
+        )
+      }
+
       for (let i = 1; i < cloned.length; i += 1) {
         const prevDest = cloned[i - 1].destination
         if (cloned[i].origin !== prevDest) {
@@ -159,12 +179,13 @@ export default function EditTripModal({ trip, locations, onSaved, onClose }) {
   function handleMoveStop(idx, direction) {
     const targetIdx = idx + direction
     if (targetIdx < 0 || targetIdx >= stops.length) return
+    const firstOrigin = stops[0]?.origin
     const swapped = stops.map((item) => ({ ...item }))
     const temp = swapped[idx]
     swapped[idx] = swapped[targetIdx]
     swapped[targetIdx] = temp
 
-    setStops(applyOriginChainAndRecalc(swapped))
+    setStops(applyOriginChainAndRecalc(swapped, firstOrigin))
   }
 
   function handleAddStopInModal() {
@@ -189,8 +210,11 @@ export default function EditTripModal({ trip, locations, onSaved, onClose }) {
 
   function handleRemoveStopInModal(idx) {
     if (stops.length <= 1) return
+    const targetStop = stops[idx]
+    if (!isAdmin && targetStop.status === 'completed') return
+    const firstOrigin = stops[0]?.origin
     const filtered = stops.filter((_, i) => i !== idx)
-    setStops(applyOriginChainAndRecalc(filtered))
+    setStops(applyOriginChainAndRecalc(filtered, firstOrigin))
   }
 
   async function handleSave(e) {
@@ -280,7 +304,12 @@ export default function EditTripModal({ trip, locations, onSaved, onClose }) {
       }
 
       const allDone = stops.every((s) => s.status === 'completed')
-      const nextTripStatus = allDone ? 'completed' : 'in_progress'
+      const anyDone = stops.some((s) => s.status === 'completed')
+      const nextTripStatus = allDone
+        ? 'completed'
+        : anyDone
+          ? 'in_progress'
+          : 'pending'
 
       const { error: tripError } = await supabase
         .from('trips')
@@ -446,7 +475,7 @@ export default function EditTripModal({ trip, locations, onSaved, onClose }) {
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
-                        {stops.length > 1 && (
+                        {stops.length > 1 && (isAdmin || stop.status !== 'completed') && (
                           <button
                             type="button"
                             onClick={() => handleRemoveStopInModal(idx)}
