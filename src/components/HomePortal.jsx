@@ -1,9 +1,20 @@
-import { ClipboardList, Lock, ShieldCheck, Smartphone } from 'lucide-react'
+import { ClipboardList, Lock, Settings, Smartphone } from 'lucide-react'
 
 export default function HomePortal({ onSelectRole, loadingSettings }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-50 via-blue-50/30 to-slate-100 px-4 py-10">
-      <div className="w-full max-w-3xl">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-slate-50 via-blue-50/30 to-slate-100 px-4 py-10">
+      {/* Subtle Top-Right Admin Gear Icon */}
+      <button
+        type="button"
+        onClick={() => onSelectRole('admin')}
+        title="ผู้ดูแลระบบ (Admin)"
+        aria-label="ผู้ดูแลระบบ"
+        className="fixed top-4 right-4 z-10 rounded-full p-2.5 text-slate-400 transition hover:bg-white/80 hover:text-slate-700"
+      >
+        <Settings className="h-5 w-5" />
+      </button>
+
+      <div className="mx-auto w-full max-w-3xl">
         {/* Brand Hero */}
         <div className="mb-8 text-center">
           <img
@@ -24,8 +35,8 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
           )}
         </div>
 
-        {/* 3 Role Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {/* 2 Primary Daily Role Cards */}
+        <div className="mx-auto grid max-w-3xl grid-cols-1 gap-6 md:grid-cols-2">
           {/* 1. Messenger */}
           <button
             type="button"
@@ -80,35 +91,6 @@ export default function HomePortal({ onSelectRole, loadingSettings }) {
             </div>
             <div className="mt-5 w-full rounded-xl bg-amber-50 py-2 text-center text-xs font-bold text-amber-800 transition group-hover:bg-amber-500 group-hover:text-white">
               ใส่รหัส PIN เข้าใช้งาน →
-            </div>
-          </button>
-
-          {/* 3. Admin */}
-          <button
-            type="button"
-            onClick={() => onSelectRole('admin')}
-            className="group flex flex-col items-start justify-between rounded-2xl border-2 border-slate-200 bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-purple-500 hover:shadow-md active:scale-[0.99]"
-          >
-            <div className="w-full">
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-100 text-purple-700 transition group-hover:bg-purple-600 group-hover:text-white">
-                  <ShieldCheck className="h-6 w-6" />
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
-                  <Lock className="h-3 w-3" />
-                  Admin PIN
-                </span>
-              </div>
-              <h2 className="text-lg font-bold text-slate-900">
-                3. ผู้ดูแลระบบ
-              </h2>
-              <p className="text-xs font-semibold text-purple-700">Administrator</p>
-              <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                สิทธิ์เต็มทั้งหมด รวมถึงตั้งค่าระบบ PIN, กฎการส่งงาน, Telegram และจัดการพื้นที่เก็บรูป
-              </p>
-            </div>
-            <div className="mt-5 w-full rounded-xl bg-purple-50 py-2 text-center text-xs font-bold text-purple-800 transition group-hover:bg-purple-600 group-hover:text-white">
-              ใส่รหัส PIN ผู้ดูแลระบบ →
             </div>
           </button>
         </div>
