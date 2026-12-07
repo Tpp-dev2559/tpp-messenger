@@ -226,6 +226,27 @@ export function parseGoogleMapsUrl(rawUrl) {
   return null
 }
 
+/**
+ * Extracts and decodes the place name segment from a Google Maps `/place/<Place+Name>/` URL.
+ */
+export function extractGoogleMapsPlaceName(rawUrl) {
+  if (!rawUrl || !rawUrl.trim()) return ''
+  const match = rawUrl.trim().match(/\/place\/([^/?#]+)/i)
+  if (!match || !match[1]) return ''
+
+  let name = match[1].replace(/\+/g, ' ')
+  try {
+    name = decodeURIComponent(name)
+  } catch {
+    // Keep partially decoded string
+  }
+  const cleaned = name.trim()
+  if (!cleaned || /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(cleaned)) {
+    return ''
+  }
+  return cleaned
+}
+
 export async function fetchOsrmRoadDistanceKm(originLoc, destLoc) {
   if (
     Number(originLoc.lat) === Number(destLoc.lat) &&

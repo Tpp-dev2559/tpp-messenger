@@ -8,13 +8,13 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   X,
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
   expandGoogleMapsUrl,
+  extractGoogleMapsPlaceName,
   hasValidCoordinates,
   isShortGoogleMapsUrl,
   parseGoogleMapsUrl,
@@ -37,65 +37,11 @@ export default function LocationsTab({
   const [deletingLocationId, setDeletingLocationId] = useState(null)
   const [locationFeedback, setLocationFeedback] = useState({ type: '', text: '' })
 
-  const [placeQuery, setPlaceQuery] = useState('')
-  const [searchingPlace, setSearchingPlace] = useState(false)
-  const [placeResults, setPlaceResults] = useState([])
   const [mapsUrlInput, setMapsUrlInput] = useState('')
   const [mapsUrlStatus, setMapsUrlStatus] = useState({ type: '', text: '' })
   const [resolvingMapsUrl, setResolvingMapsUrl] = useState(false)
   const mapsUrlSeqRef = useRef(0)
   const formCardRef = useRef(null)
-
-  async function handleSearchNominatim() {
-    const query = placeQuery.trim()
-    if (!query) return
-    setSearchingPlace(true)
-    setLocationFeedback({ type: '', text: '' })
-    setPlaceResults([])
-
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-        query,
-      )}&countrycodes=th&limit=5`
-      const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
-      })
-      if (!response.ok) throw new Error(`Nominatim HTTP ${response.status}`)
-      const data = await response.json()
-      setPlaceResults(Array.isArray(data) ? data : [])
-      if (!data || data.length === 0) {
-        setLocationFeedback({
-          type: 'error',
-          text: `ไม่พบสถานที่สำหรับคำค้น "${query}" ลองระบุชื่อให้ละเอียดขึ้นหรือวางลิงก์ Google Maps แทน`,
-        })
-      }
-    } catch (err) {
-      setLocationFeedback({
-        type: 'error',
-        text: err.message || 'ไม่สามารถค้นหาพิกัดจาก OpenStreetMap Nominatim ได้',
-      })
-    } finally {
-      setSearchingPlace(false)
-    }
-  }
-
-  function handleSelectNominatimResult(item) {
-    const parsedLat = Number(item.lat)
-    const parsedLng = Number(item.lon)
-    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
-      setNewLocationLat(parsedLat.toFixed(6))
-      setNewLocationLng(parsedLng.toFixed(6))
-    }
-    if (!newLocationName.trim()) {
-      const shortName = item.name || (item.display_name || '').split(',')[0] || ''
-      setNewLocationName(shortName.trim())
-    }
-    setPlaceResults([])
-    setLocationFeedback({
-      type: 'success',
-      text: `ดึงพิกัดจากผลการค้นหาแล้ว (${parsedLat.toFixed(4)}, ${parsedLng.toFixed(4)})`,
-    })
-  }
 
   async function handleGoogleMapsUrlChange(value) {
     setMapsUrlInput(value)
@@ -106,6 +52,11 @@ export default function LocationsTab({
       setResolvingMapsUrl(false)
       setMapsUrlStatus({ type: '', text: '' })
       return
+    }
+
+    const directPlaceName = extractGoogleMapsPlaceName(trimmed)
+    if (directPlaceName) {
+      setNewLocationName((prev) => (prev.trim() ? prev : directPlaceName))
     }
 
     const directCoords = parseGoogleMapsUrl(trimmed)
@@ -130,6 +81,11 @@ export default function LocationsTab({
         const { resolvedUrl, htmlContent } = await expandGoogleMapsUrl(trimmed)
         if (mapsUrlSeqRef.current !== seq) return
 
+        const resolvedPlaceName = extractGoogleMapsPlaceName(resolvedUrl)
+        if (resolvedPlaceName) {
+          setNewLocationName((prev) => (prev.trim() ? prev : resolvedPlaceName))
+        }
+
         const coords =
           parseGoogleMapsUrl(resolvedUrl) || parseGoogleMapsUrl(htmlContent)
 
@@ -145,7 +101,7 @@ export default function LocationsTab({
         } else {
           setMapsUrlStatus({
             type: 'error',
-            text: 'ขยายลิงก์สั้นได้แล้ว แต่ไม่พบพิกัดใน URL ปลายทาง กรุณาเปิดลิงก์ใน Google Maps แล้วคัดลอก URL เต็มหรือใช้ช่องค้นหาชื่อสถานที่แทน',
+            text: 'ขยายลิงก์สั้นได้แล้ว แต่ไม่พบพิกัดใน URL ปลายทาง กรุณาเปิดลิงก์ใน Google Maps แล้วคัดลอก URL เต็มหรือกรอก Lat/Lng เอง',
           })
         }
       } catch (err) {
@@ -176,8 +132,6 @@ export default function LocationsTab({
     setNewLocationName('')
     setNewLocationLat('')
     setNewLocationLng('')
-    setPlaceQuery('')
-    setPlaceResults([])
     setMapsUrlInput('')
     setMapsUrlStatus({ type: '', text: '' })
     setResolvingMapsUrl(false)
@@ -192,8 +146,6 @@ export default function LocationsTab({
     setNewLocationLng(
       location.lng !== null && location.lng !== undefined ? String(location.lng) : '',
     )
-    setPlaceQuery('')
-    setPlaceResults([])
     setMapsUrlInput('')
     setMapsUrlStatus({ type: '', text: '' })
     setResolvingMapsUrl(false)
@@ -328,7 +280,7 @@ export default function LocationsTab({
               จัดการสถานที่ (Locations) และพิกัดแผนที่
             </h2>
             <p className="mt-0.5 text-sm text-slate-500">
-              เพิ่มหรือแก้ไขสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการค้นหาชื่อสถานที่ หรือวางลิงก์ Google Maps เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
+              เพิ่มหรือแก้ไขสถานที่พร้อมพิกัด (Lat, Lng) ด้วยการวางลิงก์ Google Maps หรือกรอกพิกัดเอง เพื่อให้ระบบคำนวณระยะทางจริงผ่าน OSRM อัตโนมัติ
             </p>
           </div>
           <button
@@ -354,102 +306,47 @@ export default function LocationsTab({
           </div>
         )}
 
-        {/* Two Coordinate Extraction Helpers */}
-        <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Method A: Nominatim Search */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <Search className="h-3.5 w-3.5 text-blue-600" />
-              <span>วิธีที่ 1: ค้นหาชื่อสถานที่ (OpenStreetMap Nominatim)</span>
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={placeQuery}
-                onChange={(e) => setPlaceQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    handleSearchNominatim()
-                  }
-                }}
-                placeholder="เช่น ธนาคารกรุงเทพ บางพลี, ไปรษณีย์ บางพลี"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={searchingPlace || !placeQuery.trim()}
-                onClick={handleSearchNominatim}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
-              >
-                {searchingPlace ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Search className="h-3.5 w-3.5" />
-                )}
-                <span>ค้นหาพิกัด</span>
-              </button>
-            </div>
-
-            {placeResults.length > 0 && (
-              <ul className="mt-2.5 max-h-52 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-                {placeResults.map((item) => (
-                  <li key={item.place_id}>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNominatimResult(item)}
-                      className="flex w-full items-start justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-blue-50"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-slate-900">
-                          {item.name || item.display_name?.split(',')[0]}
-                        </div>
-                        <div className="line-clamp-2 text-[11px] text-slate-500">
-                          {item.display_name}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 tabular-nums">
-                        {Number(item.lat).toFixed(4)}, {Number(item.lon).toFixed(4)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Method B: Google Maps URL Parser */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <Link2 className="h-3.5 w-3.5 text-blue-600" />
-              <span>วิธีที่ 2: วางลิงก์ Google Maps (ดึง Lat/Lng อัตโนมัติ)</span>
-            </label>
+        {/* Full-Width Google Maps URL Extractor */}
+        <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+            <Link2 className="h-3.5 w-3.5 text-blue-600" />
+            <span>วางลิงก์ Google Maps (ดึง Lat/Lng อัตโนมัติ)</span>
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
               type="text"
               value={mapsUrlInput}
               onChange={(e) => handleGoogleMapsUrlChange(e.target.value)}
               placeholder="วางลิงก์สั้น maps.app.goo.gl/... หรือ URL เต็มของ Google Maps"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+              className="w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
             />
-            {resolvingMapsUrl ? (
-              <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>กำลังดึงพิกัดจากลิงก์สั้น...</span>
-              </p>
-            ) : mapsUrlStatus.text ? (
-              <p
-                className={`mt-2 text-xs font-medium ${
-                  mapsUrlStatus.type === 'success' ? 'text-emerald-700' : 'text-red-600'
-                }`}
-              >
-                {mapsUrlStatus.text}
-              </p>
-            ) : (
-              <p className="mt-2 text-[11px] text-slate-500">
-                รองรับทั้งลิงก์สั้น (<code>maps.app.goo.gl</code>, <code>goo.gl/maps</code>) และ URL เต็ม (<code>@lat,lng</code>, <code>?q=lat,lng</code>, <code>!3dlat!4dlng</code>, <code>/search/lat,lng</code>)
-              </p>
-            )}
+            <a
+              href="https://www.google.com/maps"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700"
+            >
+              <span>เปิด Google Maps ↗</span>
+            </a>
           </div>
+          {resolvingMapsUrl ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>กำลังดึงพิกัดจากลิงก์สั้น...</span>
+            </p>
+          ) : mapsUrlStatus.text ? (
+            <p
+              className={`mt-2 text-xs font-medium ${
+                mapsUrlStatus.type === 'success' ? 'text-emerald-700' : 'text-red-600'
+              }`}
+            >
+              {mapsUrlStatus.text}
+            </p>
+          ) : (
+            <p className="mt-2 text-[11px] text-slate-500">
+              รองรับทั้งลิงก์สั้น (<code>maps.app.goo.gl</code>, <code>goo.gl/maps</code>) และ URL เต็ม (<code>/place/...</code>, <code>@lat,lng</code>, <code>?q=lat,lng</code>, <code>!3dlat!4dlng</code>, <code>/search/lat,lng</code>) โดยจะดึงชื่อสถานที่ให้อัตโนมัติหากช่องชื่อยังว่างอยู่
+            </p>
+          )}
         </div>
 
         {/* Save / Edit Location Form */}
