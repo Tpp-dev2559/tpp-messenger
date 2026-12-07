@@ -589,10 +589,10 @@ export default function ReportTab({
                   <th className="w-[115px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     เวลาออก
                   </th>
-                  <th className="w-[14%] min-w-[150px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
+                  <th className="w-[12%] min-w-[100px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     แผนก
                   </th>
-                  <th className="w-[22%] min-w-[190px] border border-slate-300 px-2.5 py-2.5 font-bold">
+                  <th className="w-[20%] min-w-[170px] border border-slate-300 px-2.5 py-2.5 font-bold">
                     รายละเอียดงาน
                   </th>
                   <th className="w-[26%] min-w-[220px] border border-slate-300 px-2.5 py-2.5 font-bold">
@@ -716,10 +716,10 @@ export default function ReportTab({
                             </td>
                           </>
                         )}
-                        <td className="w-[14%] min-w-[150px] border border-slate-300 px-2 py-2 whitespace-nowrap">
+                        <td className="w-[12%] min-w-[100px] border border-slate-300 px-2 py-2 whitespace-nowrap">
                           {stop.department}
                         </td>
-                        <td className="w-[22%] min-w-[190px] border border-slate-300 px-2.5 py-2 break-words">
+                        <td className="w-[20%] min-w-[170px] border border-slate-300 px-2.5 py-2 break-words">
                           <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
                             #{stop.stop_order}
                           </span>
