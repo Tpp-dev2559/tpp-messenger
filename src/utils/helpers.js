@@ -226,21 +226,50 @@ export function parseGoogleMapsUrl(rawUrl) {
   return null
 }
 
+function safeDecodePlaceSegment(rawSegment) {
+  let current = String(rawSegment || '').replace(/\+/g, ' ')
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    if (!/%[0-9A-Fa-f]{2}/.test(current)) break
+    let next = current
+    try {
+      next = decodeURIComponent(current)
+    } catch {
+      next = current.replace(/(?:%[0-9A-Fa-f]{2})+/g, (seq) => {
+        try {
+          return decodeURIComponent(seq)
+        } catch {
+          return seq
+        }
+      })
+    }
+    next = next.replace(/\+/g, ' ')
+    if (next === current) break
+    current = next
+  }
+
+  return current.trim()
+}
+
 /**
  * Extracts and decodes the place name segment from a Google Maps `/place/<Place+Name>/` URL.
  */
 export function extractGoogleMapsPlaceName(rawUrl) {
   if (!rawUrl || !rawUrl.trim()) return ''
-  const match = rawUrl.trim().match(/\/place\/([^/?#]+)/i)
+  const input = rawUrl.trim()
+
+  let match = input.match(/\/place\/([^/?#"<>\\]+)/i)
+  if (!match) {
+    try {
+      const decodedUrl = decodeURIComponent(input)
+      match = decodedUrl.match(/\/place\/([^/?#"<>\\]+)/i)
+    } catch {
+      // Ignore malformed outer URL
+    }
+  }
   if (!match || !match[1]) return ''
 
-  let name = match[1].replace(/\+/g, ' ')
-  try {
-    name = decodeURIComponent(name)
-  } catch {
-    // Keep partially decoded string
-  }
-  const cleaned = name.trim()
+  const cleaned = safeDecodePlaceSegment(match[1])
   if (!cleaned || /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(cleaned)) {
     return ''
   }

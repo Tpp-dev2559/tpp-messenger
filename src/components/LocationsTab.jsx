@@ -81,7 +81,9 @@ export default function LocationsTab({
         const { resolvedUrl, htmlContent } = await expandGoogleMapsUrl(trimmed)
         if (mapsUrlSeqRef.current !== seq) return
 
-        const resolvedPlaceName = extractGoogleMapsPlaceName(resolvedUrl)
+        const resolvedPlaceName =
+          extractGoogleMapsPlaceName(resolvedUrl) ||
+          extractGoogleMapsPlaceName(htmlContent)
         if (resolvedPlaceName) {
           setNewLocationName((prev) => (prev.trim() ? prev : resolvedPlaceName))
         }
