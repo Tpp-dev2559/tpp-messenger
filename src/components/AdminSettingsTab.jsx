@@ -2,17 +2,20 @@ import { useEffect, useState } from 'react'
 import {
   Bell,
   Camera,
+  Check,
   CheckCircle2,
   Fuel,
   HardDrive,
   KeyRound,
   Loader2,
+  Pencil,
   Plus,
   Save,
   Send,
   Settings,
   Trash2,
   Users,
+  X,
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import {
@@ -55,6 +58,7 @@ export default function AdminSettingsTab({
   settings,
   isAdmin = false,
   onSettingsUpdated,
+  onMessengerRenamed,
   onPhotosCleaned,
 }) {
   const [draft, setDraft] = useState(settings)
@@ -65,6 +69,8 @@ export default function AdminSettingsTab({
   const [cleaningStorage, setCleaningStorage] = useState(false)
   const [cleanupFeedback, setCleanupFeedback] = useState({ type: '', text: '' })
   const [newMessengerName, setNewMessengerName] = useState('')
+  const [editingMessengerOriginal, setEditingMessengerOriginal] = useState(null)
+  const [editingMessengerDraft, setEditingMessengerDraft] = useState('')
   const [savingMessengerList, setSavingMessengerList] = useState(false)
   const [messengerFeedback, setMessengerFeedback] = useState({ type: '', text: '' })
   const [savingFuelRate, setSavingFuelRate] = useState(false)
@@ -181,6 +187,10 @@ export default function AdminSettingsTab({
         (entry) => entry.name !== nameToRemove,
       )
       await persistSingleSetting('messenger_list', JSON.stringify(nextList))
+      if (editingMessengerOriginal === nameToRemove) {
+        setEditingMessengerOriginal(null)
+        setEditingMessengerDraft('')
+      }
       setMessengerFeedback({
         type: 'success',
         text: `ลบ "${nameToRemove}" ออกจากรายชื่อแล้ว`,
@@ -189,6 +199,89 @@ export default function AdminSettingsTab({
       setMessengerFeedback({
         type: 'error',
         text: err.message || 'ไม่สามารถลบรายชื่อพนักงานได้',
+      })
+    } finally {
+      setSavingMessengerList(false)
+    }
+  }
+
+  function handleStartEditMessenger(entry) {
+    setMessengerFeedback({ type: '', text: '' })
+    setEditingMessengerOriginal(entry.name)
+    setEditingMessengerDraft(entry.name)
+  }
+
+  function handleCancelEditMessenger() {
+    setEditingMessengerOriginal(null)
+    setEditingMessengerDraft('')
+  }
+
+  async function handleSaveMessengerRename() {
+    const oldName = editingMessengerOriginal
+    const newName = editingMessengerDraft.trim()
+    setMessengerFeedback({ type: '', text: '' })
+    if (!oldName) return
+
+    if (!newName) {
+      setMessengerFeedback({
+        type: 'error',
+        text: 'กรุณาระบุชื่อพนักงานส่งเอกสาร (ห้ามเว้นว่าง)',
+      })
+      return
+    }
+
+    if (newName === oldName) {
+      handleCancelEditMessenger()
+      return
+    }
+
+    if (
+      messengerEntries.some(
+        (m) => m.name !== oldName && m.name.toLowerCase() === newName.toLowerCase(),
+      )
+    ) {
+      setMessengerFeedback({
+        type: 'error',
+        text: `มีชื่อ "${newName}" อยู่ในรายการแล้ว กรุณาใช้ชื่ออื่น`,
+      })
+      return
+    }
+
+    setSavingMessengerList(true)
+    try {
+      const { error: tripsError } = await supabase
+        .from('trips')
+        .update({ messenger_name: newName })
+        .eq('messenger_name', oldName)
+
+      if (tripsError) throw tripsError
+
+      const nextList = messengerEntries.map((entry) =>
+        entry.name === oldName ? { ...entry, name: newName } : entry,
+      )
+      await persistSingleSetting('messenger_list', JSON.stringify(nextList))
+
+      try {
+        if (localStorage.getItem('tpp_selected_messenger') === oldName) {
+          localStorage.setItem('tpp_selected_messenger', newName)
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (onMessengerRenamed) {
+        onMessengerRenamed(oldName, newName)
+      }
+
+      handleCancelEditMessenger()
+      setMessengerFeedback({
+        type: 'success',
+        text: `เปลี่ยนชื่อจาก "${oldName}" เป็น "${newName}" และอัปเดตประวัติรอบวิ่งทั้งหมดเรียบร้อยแล้ว`,
+      })
+    } catch (err) {
+      setMessengerFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถเปลี่ยนชื่อพนักงานได้',
       })
     } finally {
       setSavingMessengerList(false)
@@ -702,73 +795,143 @@ export default function AdminSettingsTab({
           )}
 
           <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/50">
-            {messengerEntries.map((entry, idx) => (
-              <li
-                key={entry.name}
-                className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition ${
-                  entry.active ? '' : 'bg-slate-100/70'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                      entry.active
-                        ? 'bg-blue-100 text-blue-700'
-                        : 'bg-slate-200 text-slate-500'
-                    }`}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span
-                    className={`truncate font-semibold ${
-                      entry.active ? 'text-slate-800' : 'text-slate-400 line-through'
-                    }`}
-                  >
-                    {entry.name}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                      entry.active
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-slate-200 bg-white text-slate-500'
-                    }`}
-                  >
-                    {entry.active ? 'ปฏิบัติงาน (Active)' : 'ปิดใช้งาน (Inactive)'}
-                  </span>
-                </div>
+            {messengerEntries.map((entry, idx) => {
+              const isEditingThis = editingMessengerOriginal === entry.name
+              return (
+                <li
+                  key={entry.name}
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm transition ${
+                    entry.active ? '' : 'bg-slate-100/70'
+                  }`}
+                >
+                  {isEditingThis ? (
+                    <div className="flex w-full flex-wrap items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[11px] font-bold text-amber-700">
+                        {idx + 1}
+                      </span>
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingMessengerDraft}
+                        disabled={savingMessengerList}
+                        onChange={(e) => setEditingMessengerDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleSaveMessengerRename()
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault()
+                            handleCancelEditMessenger()
+                          }
+                        }}
+                        placeholder="ระบุชื่อพนักงานใหม่"
+                        className="min-w-0 flex-1 rounded-lg border border-blue-400 bg-white px-2.5 py-1 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                      />
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={savingMessengerList || !editingMessengerDraft.trim()}
+                          onClick={handleSaveMessengerRename}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {savingMessengerList ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          <span>บันทึก</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingMessengerList}
+                          onClick={handleCancelEditMessenger}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>ยกเลิก</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                            entry.active
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-slate-200 text-slate-500'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span
+                          className={`truncate font-semibold ${
+                            entry.active ? 'text-slate-800' : 'text-slate-400 line-through'
+                          }`}
+                        >
+                          {entry.name}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            entry.active
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 bg-white text-slate-500'
+                          }`}
+                        >
+                          {entry.active ? 'ปฏิบัติงาน (Active)' : 'ปิดใช้งาน (Inactive)'}
+                        </span>
+                      </div>
 
-                <div className="flex shrink-0 items-center gap-2.5">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={entry.active}
-                    aria-label={`เปลี่ยนสถานะของ ${entry.name}`}
-                    title={entry.active ? 'คลิกเพื่อปิดใช้งาน (Inactive)' : 'คลิกเพื่อเปิดใช้งาน (Active)'}
-                    disabled={savingMessengerList}
-                    onClick={() => handleToggleMessengerActive(entry.name)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-                      entry.active ? 'bg-emerald-600' : 'bg-slate-300'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                        entry.active ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={entry.active}
+                          aria-label={`เปลี่ยนสถานะของ ${entry.name}`}
+                          title={
+                            entry.active
+                              ? 'คลิกเพื่อปิดใช้งาน (Inactive)'
+                              : 'คลิกเพื่อเปิดใช้งาน (Active)'
+                          }
+                          disabled={savingMessengerList}
+                          onClick={() => handleToggleMessengerActive(entry.name)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                            entry.active ? 'bg-emerald-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              entry.active ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
 
-                  <button
-                    type="button"
-                    disabled={savingMessengerList}
-                    onClick={() => handleDeleteMessenger(entry.name)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>ลบ</span>
-                  </button>
-                </div>
-              </li>
-            ))}
+                        <button
+                          type="button"
+                          disabled={savingMessengerList}
+                          onClick={() => handleStartEditMessenger(entry)}
+                          title="แก้ไขชื่อพนักงาน"
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>แก้ไขชื่อ</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={savingMessengerList}
+                          onClick={() => handleDeleteMessenger(entry.name)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>ลบ</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
 

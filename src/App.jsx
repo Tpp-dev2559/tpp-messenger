@@ -2183,6 +2183,17 @@ export default function App() {
               settings={appSettings}
               isAdmin={isAdmin}
               onSettingsUpdated={(updated) => setAppSettings(updated)}
+              onMessengerRenamed={(oldName, newName) => {
+                setTrips((prev) =>
+                  prev.map((trip) =>
+                    trip.messenger_name === oldName
+                      ? { ...trip, messenger_name: newName }
+                      : trip,
+                  ),
+                )
+                setMessengerName((prev) => (prev === oldName ? newName : prev))
+                setReportRefreshSignal((n) => n + 1)
+              }}
               onPhotosCleaned={(cleanedIds) => {
                 const idSet = new Set(cleanedIds)
                 setTrips((prev) =>
