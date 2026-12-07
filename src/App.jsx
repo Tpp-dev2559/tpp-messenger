@@ -1447,7 +1447,7 @@ export default function App() {
                 }`}
               >
                 <Table2 className="h-4 w-4 shrink-0" />
-                <span className="truncate">ตารางรายงานประจำวัน / สรุปรายเดือน</span>
+                <span className="truncate">ตารางสรุป</span>
               </button>
 
               <button

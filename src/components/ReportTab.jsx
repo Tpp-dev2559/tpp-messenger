@@ -580,36 +580,36 @@ export default function ReportTab({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs sm:text-sm">
+            <table className="w-full min-w-[1040px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="bg-slate-100 text-slate-800">
-                  <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
+                  <th className="w-[95px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     วันที่
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
+                  <th className="w-[115px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     เวลาออก
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 font-bold whitespace-nowrap">
-                    แผนกผู้ขอใช้บริการ
+                  <th className="w-[125px] border border-slate-300 px-2 py-2.5 font-bold">
+                    แผนก
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 font-bold">
+                  <th className="w-[24%] min-w-[200px] border border-slate-300 px-2.5 py-2.5 font-bold">
                     รายละเอียดงาน
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 font-bold">
+                  <th className="w-[28%] min-w-[240px] border border-slate-300 px-2.5 py-2.5 font-bold">
                     สถานที่
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 text-right font-bold whitespace-nowrap">
+                  <th className="w-[85px] border border-slate-300 px-2 py-2.5 text-right font-bold whitespace-nowrap">
                     ระยะทาง (km)
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                  <th className="w-[80px] border border-slate-300 px-2 py-2.5 text-center font-bold whitespace-nowrap">
                     กำหนดเสร็จ
                   </th>
-                  <th className="border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                  <th className="w-[125px] border border-slate-300 px-2 py-2.5 text-center font-bold whitespace-nowrap">
                     สถานะ/เวลาจริง
                   </th>
                   {canManageTrips && (
-                    <th className="no-print border border-slate-300 px-3 py-2.5 text-center font-bold whitespace-nowrap">
-                      จัดการจุดแวะ
+                    <th className="no-print w-[75px] border border-slate-300 px-2 py-2.5 text-center font-bold whitespace-nowrap">
+                      จัดการ
                     </th>
                   )}
                 </tr>
@@ -620,10 +620,10 @@ export default function ReportTab({
                   if (stops.length === 0) {
                     return (
                       <tr key={trip.id} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
+                        <td className="w-[95px] border border-slate-300 px-2 py-2 whitespace-nowrap tabular-nums">
                           {formatDateDDMMYYYY(trip.trip_date)}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2 whitespace-nowrap tabular-nums">
+                        <td className="w-[115px] border border-slate-300 px-2 py-2 whitespace-nowrap tabular-nums">
                           <div>{formatTime24H(trip.departure_time)}</div>
                           <div className="text-[11px] text-slate-500">
                             {trip.messenger_name}
@@ -654,7 +654,7 @@ export default function ReportTab({
                         </td>
                         <td
                           colSpan={canManageTrips ? 7 : 6}
-                          className="border border-slate-300 px-3 py-2 text-center text-slate-400"
+                          className="border border-slate-300 px-2.5 py-2 text-center text-slate-400"
                         >
                           ยังไม่มีรายการจุดแวะ
                         </td>
@@ -674,13 +674,13 @@ export default function ReportTab({
                           <>
                             <td
                               rowSpan={stops.length}
-                              className="border border-slate-300 bg-white px-3 py-2 font-medium whitespace-nowrap tabular-nums"
+                              className="w-[95px] border border-slate-300 bg-white px-2 py-2 font-medium whitespace-nowrap tabular-nums"
                             >
                               {formatDateDDMMYYYY(trip.trip_date)}
                             </td>
                             <td
                               rowSpan={stops.length}
-                              className="border border-slate-300 bg-white px-3 py-2 whitespace-nowrap tabular-nums"
+                              className="w-[115px] border border-slate-300 bg-white px-2 py-2 whitespace-nowrap tabular-nums"
                             >
                               <div className="font-semibold text-slate-900">
                                 {formatTime24H(trip.departure_time)}
@@ -716,28 +716,28 @@ export default function ReportTab({
                             </td>
                           </>
                         )}
-                        <td className="border border-slate-300 px-3 py-2 whitespace-nowrap">
+                        <td className="w-[125px] border border-slate-300 px-2 py-2 break-words">
                           {stop.department}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2">
+                        <td className="w-[24%] min-w-[200px] border border-slate-300 px-2.5 py-2 break-words">
                           <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
                             #{stop.stop_order}
                           </span>
                           {stop.task_detail}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2">
+                        <td className="w-[28%] min-w-[240px] border border-slate-300 px-2.5 py-2 break-words">
                           {stop.origin} → {stop.destination}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2 text-right font-medium tabular-nums">
+                        <td className="w-[85px] border border-slate-300 px-2 py-2 text-right font-medium whitespace-nowrap tabular-nums">
                           {Number(stop.distance_km).toFixed(1)}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap tabular-nums">
+                        <td className="w-[80px] border border-slate-300 px-2 py-2 text-center whitespace-nowrap tabular-nums">
                           {formatTime24H(stop.due_time)}
                         </td>
-                        <td className="border border-slate-300 px-3 py-2 text-center whitespace-nowrap">
+                        <td className="w-[125px] border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
                           {isDone ? (
                             <div className="inline-flex flex-col items-center gap-1">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 tabular-nums">
                                 เสร็จแล้ว{completedTime ? ` (${completedTime})` : ''}
                               </span>
                               {stop.photo_url && (
@@ -771,7 +771,7 @@ export default function ReportTab({
                           )}
                         </td>
                         {canManageTrips && (
-                          <td className="no-print border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
+                          <td className="no-print w-[75px] border border-slate-300 px-2 py-2 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -808,18 +808,18 @@ export default function ReportTab({
                 <tr className="bg-slate-100 font-bold text-slate-900">
                   <td
                     colSpan={5}
-                    className="border border-slate-300 px-3 py-2.5 text-right"
+                    className="border border-slate-300 px-2.5 py-2.5 text-right"
                   >
                     รวมทั้งหมด ({reportSummary.totalTrips} รอบวิ่ง /{' '}
                     {reportSummary.totalStops} จุดแวะ)
                   </td>
-                  <td className="border border-slate-300 px-3 py-2.5 text-right tabular-nums">
+                  <td className="w-[85px] border border-slate-300 px-2 py-2.5 text-right whitespace-nowrap tabular-nums">
                     <div>{reportSummary.totalDistance.toFixed(1)} km</div>
                     <div className="text-[11px] font-semibold text-emerald-700">
                       {formatCurrencyTHB(reportSummary.estimatedFuelCost)}
                     </div>
                   </td>
-                  <td colSpan={2} className="border border-slate-300 px-3 py-2.5 text-center">
+                  <td colSpan={2} className="border border-slate-300 px-2 py-2.5 text-center">
                     <div>
                       สำเร็จ {reportSummary.completedStops}/{reportSummary.totalStops} งาน
                     </div>
@@ -828,7 +828,7 @@ export default function ReportTab({
                     </div>
                   </td>
                   {canManageTrips && (
-                    <td className="no-print border border-slate-300 px-3 py-2.5" />
+                    <td className="no-print w-[75px] border border-slate-300 px-2 py-2.5" />
                   )}
                 </tr>
               </tfoot>
