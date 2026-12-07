@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -15,6 +17,7 @@ import {
   RefreshCw,
   Route,
   Settings,
+  Sparkles,
   Table2,
   Trash2,
   Truck,
@@ -57,6 +60,10 @@ import {
   formatTime24H,
   getLocalTodayString,
 } from './utils/dateTime'
+import {
+  optimizeRouteOrder,
+  rechainAndRecalculateStops,
+} from './utils/routeOptimizer'
 
 const ROLE_STORAGE_KEY = 'tpp_messenger_role'
 
@@ -91,6 +98,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState('')
   const [deletingTripId, setDeletingTripId] = useState(null)
   const [deletingStopId, setDeletingStopId] = useState(null)
+  const [optimizingTripId, setOptimizingTripId] = useState(null)
   const [editingTrip, setEditingTrip] = useState(null)
   const [editingStopTarget, setEditingStopTarget] = useState(null)
   const [reportRefreshSignal, setReportRefreshSignal] = useState(0)
@@ -117,6 +125,7 @@ export default function App() {
   const [messengerName, setMessengerName] = useState('แมสเซ็นเจอร์ 1')
   const [stopsForm, setStopsForm] = useState([createEmptyStop('TPP')])
   const [calculatingStopIds, setCalculatingStopIds] = useState({})
+  const [optimizingFormRoute, setOptimizingFormRoute] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [formFeedback, setFormFeedback] = useState({ type: '', text: '' })
 
@@ -922,6 +931,154 @@ export default function App() {
     }
   }
 
+  async function applyReorderedTripStops(trip, orderedStops) {
+    if (!canManageTrips || optimizingTripId) return
+    setOptimizingTripId(trip.id)
+    setErrorMessage('')
+    try {
+      const updatedStops = await rechainAndRecalculateStops(
+        orderedStops,
+        locations,
+        {
+          baseOrigin: 'TPP',
+          preserveCompleted: true,
+        },
+      )
+
+      const updates = []
+      for (const s of updatedStops) {
+        if (s.status !== 'completed') {
+          updates.push(
+            supabase
+              .from('trip_stops')
+              .update({
+                stop_order: s.stop_order,
+                origin: s.origin,
+                distance_km: Number(s.distance_km) || 0,
+              })
+              .eq('id', s.id),
+          )
+        } else {
+          const orig = trip.trip_stops.find((o) => o.id === s.id)
+          if (orig && orig.stop_order !== s.stop_order) {
+            updates.push(
+              supabase
+                .from('trip_stops')
+                .update({ stop_order: s.stop_order })
+                .eq('id', s.id),
+            )
+          }
+        }
+      }
+
+      if (updates.length > 0) {
+        const results = await Promise.all(updates)
+        const failed = results.find((r) => r.error)
+        if (failed?.error) throw failed.error
+      }
+
+      setTrips((prev) =>
+        prev.map((t) =>
+          t.id === trip.id ? { ...t, trip_stops: updatedStops } : t,
+        ),
+      )
+      setReportRefreshSignal((n) => n + 1)
+    } catch (err) {
+      setErrorMessage(err.message || 'ไม่สามารถจัดเรียงจุดแวะได้')
+    } finally {
+      setOptimizingTripId(null)
+    }
+  }
+
+  async function handleAutoOptimizeTrip(trip) {
+    if (!canManageTrips || optimizingTripId) return
+    const pendingCount = (trip.trip_stops || []).filter(
+      (s) => s.status !== 'completed',
+    ).length
+    if (pendingCount < 2) return
+
+    setOptimizingTripId(trip.id)
+    setErrorMessage('')
+    try {
+      const optimizedStops = await optimizeRouteOrder(
+        trip.trip_stops,
+        locations,
+        {
+          baseOrigin: 'TPP',
+          preserveCompleted: true,
+        },
+      )
+
+      const updates = []
+      for (const s of optimizedStops) {
+        if (s.status !== 'completed') {
+          updates.push(
+            supabase
+              .from('trip_stops')
+              .update({
+                stop_order: s.stop_order,
+                origin: s.origin,
+                distance_km: Number(s.distance_km) || 0,
+              })
+              .eq('id', s.id),
+          )
+        } else {
+          const orig = trip.trip_stops.find((o) => o.id === s.id)
+          if (orig && orig.stop_order !== s.stop_order) {
+            updates.push(
+              supabase
+                .from('trip_stops')
+                .update({ stop_order: s.stop_order })
+                .eq('id', s.id),
+            )
+          }
+        }
+      }
+
+      if (updates.length > 0) {
+        const results = await Promise.all(updates)
+        const failed = results.find((r) => r.error)
+        if (failed?.error) throw failed.error
+      }
+
+      setTrips((prev) =>
+        prev.map((t) =>
+          t.id === trip.id ? { ...t, trip_stops: optimizedStops } : t,
+        ),
+      )
+      setReportRefreshSignal((n) => n + 1)
+    } catch (err) {
+      setErrorMessage(err.message || 'ไม่สามารถจัดเรียงเส้นทางอัตโนมัติได้')
+    } finally {
+      setOptimizingTripId(null)
+    }
+  }
+
+  async function handleMoveTripStop(trip, stopIdx, direction) {
+    const targetIdx = stopIdx + direction
+    if (
+      !canManageTrips ||
+      optimizingTripId ||
+      targetIdx < 0 ||
+      targetIdx >= trip.trip_stops.length
+    ) {
+      return
+    }
+    if (
+      trip.trip_stops[stopIdx].status === 'completed' ||
+      trip.trip_stops[targetIdx].status === 'completed'
+    ) {
+      return
+    }
+
+    const swapped = trip.trip_stops.map((s) => ({ ...s }))
+    const temp = swapped[stopIdx]
+    swapped[stopIdx] = swapped[targetIdx]
+    swapped[targetIdx] = temp
+
+    await applyReorderedTripStops(trip, swapped)
+  }
+
   function handleStopFieldChange(index, field, value) {
     const next = stopsForm.map((item) => ({ ...item }))
     next[index][field] = value
@@ -944,6 +1101,59 @@ export default function App() {
         const nextStop = next[index + 1]
         triggerOsrmForStop(nextStop.localId, nextStop.origin, nextStop.destination)
       }
+    }
+  }
+
+  async function handleMoveFormStop(index, direction) {
+    const targetIdx = index + direction
+    if (
+      optimizingFormRoute ||
+      targetIdx < 0 ||
+      targetIdx >= stopsForm.length
+    ) {
+      return
+    }
+
+    const swapped = stopsForm.map((item) => ({ ...item }))
+    const temp = swapped[index]
+    swapped[index] = swapped[targetIdx]
+    swapped[targetIdx] = temp
+
+    setStopsForm(swapped)
+    setOptimizingFormRoute(true)
+    setFormFeedback({ type: '', text: '' })
+    try {
+      const rechained = await rechainAndRecalculateStops(swapped, locations, {
+        baseOrigin: 'TPP',
+        preserveCompleted: false,
+      })
+      setStopsForm(rechained)
+    } finally {
+      setOptimizingFormRoute(false)
+    }
+  }
+
+  async function handleAutoOptimizeFormRoute() {
+    if (stopsForm.length < 2 || optimizingFormRoute) return
+    setOptimizingFormRoute(true)
+    setFormFeedback({ type: '', text: '' })
+    try {
+      const optimized = await optimizeRouteOrder(stopsForm, locations, {
+        baseOrigin: 'TPP',
+        preserveCompleted: false,
+      })
+      setStopsForm(optimized)
+      setFormFeedback({
+        type: 'success',
+        text: 'จัดเรียงเส้นทางใกล้สุดอัตโนมัติและคำนวณระยะทางใหม่เรียบร้อยแล้ว',
+      })
+    } catch (err) {
+      setFormFeedback({
+        type: 'error',
+        text: err.message || 'ไม่สามารถจัดเรียงเส้นทางอัตโนมัติได้',
+      })
+    } finally {
+      setOptimizingFormRoute(false)
     }
   }
 
@@ -1416,7 +1626,11 @@ export default function App() {
                   )
                   const badge = STATUS_BADGES[trip.status] || STATUS_BADGES.pending
                   const isDeletingTrip = deletingTripId === trip.id
+                  const isTripOptimizing = optimizingTripId === trip.id
                   const isInsertOpen = insertStopTripId === trip.id
+                  const pendingStopsCount = trip.trip_stops.filter(
+                    (s) => s.status !== 'completed',
+                  ).length
                   const firstPendingIdx = trip.trip_stops.findIndex(
                     (s) => (s.status || 'pending') === 'pending',
                   )
@@ -1439,7 +1653,7 @@ export default function App() {
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge.className}`}
                             >
@@ -1447,6 +1661,22 @@ export default function App() {
                             </span>
                             {canManageTrips && (
                               <>
+                                {pendingStopsCount >= 2 && (
+                                  <button
+                                    type="button"
+                                    disabled={isTripOptimizing}
+                                    onClick={() => handleAutoOptimizeTrip(trip)}
+                                    title="จัดเรียงเส้นทางจุดที่ยังรอส่งตามระยะทางใกล้สุดอัตโนมัติ"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/20 px-2.5 py-1 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/35 disabled:opacity-50"
+                                  >
+                                    {isTripOptimizing ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Sparkles className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>จัดเรียงเส้นทางอัตโนมัติ</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setEditingTrip(trip)}
@@ -1594,6 +1824,42 @@ export default function App() {
                                           </span>
                                           {canManageTrips && (
                                             <>
+                                              {!isDone && (
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    disabled={
+                                                      isTripOptimizing ||
+                                                      idx === 0 ||
+                                                      trip.trip_stops[idx - 1]?.status ===
+                                                        'completed'
+                                                    }
+                                                    onClick={() =>
+                                                      handleMoveTripStop(trip, idx, -1)
+                                                    }
+                                                    title="เลื่อนจุดแวะขึ้น"
+                                                    className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-35"
+                                                  >
+                                                    <ArrowUp className="h-3.5 w-3.5" />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    disabled={
+                                                      isTripOptimizing ||
+                                                      idx === trip.trip_stops.length - 1 ||
+                                                      trip.trip_stops[idx + 1]?.status ===
+                                                        'completed'
+                                                    }
+                                                    onClick={() =>
+                                                      handleMoveTripStop(trip, idx, 1)
+                                                    }
+                                                    title="เลื่อนจุดแวะลง"
+                                                    className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-35"
+                                                  >
+                                                    <ArrowDown className="h-3.5 w-3.5" />
+                                                  </button>
+                                                </>
+                                              )}
                                               <button
                                                 type="button"
                                                 onClick={() =>
@@ -1978,9 +2244,26 @@ export default function App() {
                     <Navigation className="h-4 w-4 text-blue-600" />
                     <span>รายการจุดแวะ ({stopsForm.length} จุด)</span>
                   </h3>
-                  <span className="rounded-lg bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                    ระยะทางรวม: {formTotalDistance.toFixed(1)} km
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {stopsForm.length >= 2 && (
+                      <button
+                        type="button"
+                        disabled={optimizingFormRoute}
+                        onClick={handleAutoOptimizeFormRoute}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 disabled:opacity-60"
+                      >
+                        {optimizingFormRoute ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>✨ จัดเรียงเส้นทางอัตโนมัติ</span>
+                      </button>
+                    )}
+                    <span className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                      ระยะทางรวม: {formTotalDistance.toFixed(1)} km
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-4">
@@ -2012,16 +2295,40 @@ export default function App() {
                             )}
                           </div>
 
-                          {stopsForm.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveStop(idx)}
-                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>ลบจุดแวะ</span>
-                            </button>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {stopsForm.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0 || optimizingFormRoute}
+                                  onClick={() => handleMoveFormStop(idx, -1)}
+                                  title="เลื่อนขึ้น"
+                                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-35"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    idx === stopsForm.length - 1 || optimizingFormRoute
+                                  }
+                                  onClick={() => handleMoveFormStop(idx, 1)}
+                                  title="เลื่อนลง"
+                                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-35"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveStop(idx)}
+                                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>ลบจุดแวะ</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -2156,7 +2463,7 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || optimizingFormRoute}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
                 >
                   {submitting ? (
