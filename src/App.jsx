@@ -309,17 +309,50 @@ export default function App() {
     setPendingRoleForPin(role)
   }
 
-  function handleVerifyPin(targetRole, enteredPin) {
-    const isStaffValid =
-      enteredPin === appSettings.staff_pin || enteredPin === appSettings.admin_pin
-    const isAdminValid = enteredPin === appSettings.admin_pin
+  async function handleVerifyPin(targetRole, enteredPin) {
+    try {
+      const { data, error } = await supabase.rpc('verify_role_pin', {
+        target_role: targetRole,
+        input_pin: enteredPin,
+      })
 
-    const valid = targetRole === 'admin' ? isAdminValid : isStaffValid
-    if (!valid) return false
+      if (error) {
+        const code = String(error.code || '')
+        const msg = String(error.message || '')
+        const isRpcMissing =
+          code === 'PGRST202' ||
+          code === '42883' ||
+          /could not find the function|does not exist/i.test(msg)
 
-    setPendingRoleForPin(null)
-    enterRole(targetRole)
-    return true
+        if (!isRpcMissing) {
+          console.warn('verify_role_pin RPC error:', error)
+          return false
+        }
+
+        // Safe fallback only when verify_role_pin RPC is not yet created
+        const isStaffValid =
+          enteredPin === appSettings.staff_pin ||
+          enteredPin === appSettings.admin_pin
+        const isAdminValid = enteredPin === appSettings.admin_pin
+        const fallbackValid =
+          targetRole === 'admin' ? isAdminValid : isStaffValid
+        if (!fallbackValid) return false
+
+        setPendingRoleForPin(null)
+        enterRole(targetRole)
+        return true
+      }
+
+      const valid = Boolean(data)
+      if (!valid) return false
+
+      setPendingRoleForPin(null)
+      enterRole(targetRole)
+      return true
+    } catch (err) {
+      console.warn('PIN verification failed:', err)
+      return false
+    }
   }
 
   function handleExitRole() {
