@@ -589,13 +589,13 @@ export default function ReportTab({
                   <th className="w-[115px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     เวลาออก
                   </th>
-                  <th className="w-[125px] border border-slate-300 px-2 py-2.5 font-bold">
+                  <th className="w-[14%] min-w-[150px] border border-slate-300 px-2 py-2.5 font-bold whitespace-nowrap">
                     แผนก
                   </th>
-                  <th className="w-[24%] min-w-[200px] border border-slate-300 px-2.5 py-2.5 font-bold">
+                  <th className="w-[22%] min-w-[190px] border border-slate-300 px-2.5 py-2.5 font-bold">
                     รายละเอียดงาน
                   </th>
-                  <th className="w-[28%] min-w-[240px] border border-slate-300 px-2.5 py-2.5 font-bold">
+                  <th className="w-[26%] min-w-[220px] border border-slate-300 px-2.5 py-2.5 font-bold">
                     สถานที่
                   </th>
                   <th className="w-[85px] border border-slate-300 px-2 py-2.5 text-right font-bold whitespace-nowrap">
@@ -716,16 +716,16 @@ export default function ReportTab({
                             </td>
                           </>
                         )}
-                        <td className="w-[125px] border border-slate-300 px-2 py-2 break-words">
+                        <td className="w-[14%] min-w-[150px] border border-slate-300 px-2 py-2 whitespace-nowrap">
                           {stop.department}
                         </td>
-                        <td className="w-[24%] min-w-[200px] border border-slate-300 px-2.5 py-2 break-words">
+                        <td className="w-[22%] min-w-[190px] border border-slate-300 px-2.5 py-2 break-words">
                           <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
                             #{stop.stop_order}
                           </span>
                           {stop.task_detail}
                         </td>
-                        <td className="w-[28%] min-w-[240px] border border-slate-300 px-2.5 py-2 break-words">
+                        <td className="w-[26%] min-w-[220px] border border-slate-300 px-2.5 py-2 break-words">
                           {stop.origin} → {stop.destination}
                         </td>
                         <td className="w-[85px] border border-slate-300 px-2 py-2 text-right font-medium whitespace-nowrap tabular-nums">
