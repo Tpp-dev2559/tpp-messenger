@@ -69,6 +69,7 @@ import {
 import {
   cancelCarBooking,
   completeCarBookingReturn,
+  fetchVehicleBookingsForDate,
   formatVehicleBadgeLabel,
   syncCarBookingForTrip,
 } from './utils/carBooking'
@@ -136,6 +137,11 @@ export default function App() {
   const [selectedVehicleId, setSelectedVehicleId] = useState('')
   const [allowedVehicles, setAllowedVehicles] = useState([])
   const [allVehicles, setAllVehicles] = useState([])
+  const [vehicleAvailability, setVehicleAvailability] = useState({
+    loading: false,
+    bookings: [],
+    error: '',
+  })
   const [stopsForm, setStopsForm] = useState([createEmptyStop('TPP')])
   const [calculatingStopIds, setCalculatingStopIds] = useState({})
   const [optimizingFormRoute, setOptimizingFormRoute] = useState(false)
@@ -269,6 +275,42 @@ export default function App() {
       fetchTrips(selectedDate)
     }
   }, [userRole, selectedDate, fetchTrips])
+
+  useEffect(() => {
+    if (
+      !canManageTrips ||
+      activeTab !== 'add' ||
+      !tripDate ||
+      !selectedVehicleId ||
+      selectedVehicleId === 'none'
+    ) {
+      setVehicleAvailability({ loading: false, bookings: [], error: '' })
+      return undefined
+    }
+
+    let cancelled = false
+    setVehicleAvailability({ loading: true, bookings: [], error: '' })
+
+    fetchVehicleBookingsForDate(selectedVehicleId, tripDate)
+      .then((rows) => {
+        if (!cancelled) {
+          setVehicleAvailability({ loading: false, bookings: rows, error: '' })
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setVehicleAvailability({
+            loading: false,
+            bookings: [],
+            error: err.message || 'ไม่สามารถตรวจสอบคิวรถใน tpp-car ได้',
+          })
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [canManageTrips, activeTab, tripDate, selectedVehicleId])
 
   useEffect(() => {
     let cancelled = false
@@ -1345,10 +1387,10 @@ export default function App() {
     e.preventDefault()
     setFormFeedback({ type: '', text: '' })
 
-    if (!tripDate || !departureTime || !messengerName.trim()) {
+    if (!tripDate || !departureTime || !messengerName.trim() || !selectedVehicleId) {
       setFormFeedback({
         type: 'error',
-        text: 'กรุณากรอกวันที่ เวลาออก และชื่อพนักงานส่งเอกสารให้ครบถ้วน',
+        text: 'กรุณากรอกวันที่ เวลาออก พนักงาน และเลือกรถที่ใช้งานให้ครบถ้วน',
       })
       return
     }
@@ -1374,17 +1416,18 @@ export default function App() {
     setSubmitting(true)
     let createdCarBookingId = null
     try {
-      const bookingResult = selectedVehicleId
-        ? await syncCarBookingForTrip({
-            selectedVehicleId,
-            existingBookingId: null,
-            tripDate,
-            departureTime,
-            messengerName,
-            stops: stopsForm,
-            staffPin: appSettings.staff_pin,
-          })
-        : { vehicle_id: null, car_booking_id: null }
+      const bookingResult =
+        selectedVehicleId && selectedVehicleId !== 'none'
+          ? await syncCarBookingForTrip({
+              selectedVehicleId,
+              existingBookingId: null,
+              tripDate,
+              departureTime,
+              messengerName,
+              stops: stopsForm,
+              staffPin: appSettings.staff_pin,
+            })
+          : { vehicle_id: null, car_booking_id: null }
 
       createdCarBookingId = bookingResult.car_booking_id
 
@@ -2384,65 +2427,124 @@ export default function App() {
                 </div>
               )}
 
-              {/* Trip Header Fields */}
-              <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    วันที่วิ่งงาน *
-                  </label>
-                  <DatePickerField
-                    value={tripDate}
-                    onChange={setTripDate}
-                    required
-                    className="w-full"
-                  />
-                </div>
+              {/* Trip Header Fields (Single 4-Column Row + Live Vehicle Availability Bar) */}
+              <div className="space-y-3 rounded-xl bg-slate-50 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      วันที่ *
+                    </label>
+                    <DatePickerField
+                      value={tripDate}
+                      onChange={setTripDate}
+                      required
+                      className="w-full"
+                    />
+                  </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    เวลาออกจากบริษัท (24 ชม.) *
-                  </label>
-                  <TimeInput24
-                    required
-                    value={departureTime}
-                    onChange={setDepartureTime}
-                    className="w-full"
-                  />
-                </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      เวลาออก *
+                    </label>
+                    <TimeInput24
+                      required
+                      value={departureTime}
+                      onChange={setDepartureTime}
+                      className="w-full"
+                    />
+                  </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    ชื่อพนักงานส่งเอกสาร *
-                  </label>
-                  <MessengerSelectField
-                    required
-                    value={messengerName}
-                    onChange={setMessengerName}
-                    messengerList={activeMessengerList}
-                  />
-                </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      พนักงาน *
+                    </label>
+                    <MessengerSelectField
+                      required
+                      value={messengerName}
+                      onChange={setMessengerName}
+                      messengerList={activeMessengerList}
+                    />
+                  </div>
 
-                <div className="sm:col-span-3">
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <Car className="h-3.5 w-3.5 text-blue-600" />
-                    <span>ใช้รถส่วนกลาง (จองใน tpp-car อัตโนมัติ)</span>
-                  </label>
-                  <select
-                    value={selectedVehicleId}
-                    onChange={(e) => setSelectedVehicleId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
-                  >
-                    <option value="">
-                      ไม่ใช้รถส่วนกลาง (รถจักรยานยนต์ / รถส่งเอกสาร)
-                    </option>
-                    {allowedVehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                        {v.plate_number ? ` (${v.plate_number})` : ''} — พร้อมใช้งาน
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-700">
+                      <Car className="h-3.5 w-3.5 text-blue-600" />
+                      <span>ใช้รถ *</span>
+                    </label>
+                    <select
+                      required
+                      value={selectedVehicleId}
+                      onChange={(e) => setSelectedVehicleId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    >
+                      <option value="" disabled>
+                        -- เลือกรถ --
                       </option>
-                    ))}
-                  </select>
+                      <option value="none">ไม่ใช้รถส่วนกลาง (มอเตอร์ไซค์)</option>
+                      {allowedVehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                          {v.plate_number ? ` (${v.plate_number})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
+
+                {/* Single-Line Vehicle Availability Status Bar */}
+                {tripDate &&
+                  selectedVehicleId &&
+                  selectedVehicleId !== 'none' &&
+                  (() => {
+                    const formattedDate = formatDateDDMMYYYY(tripDate)
+                    if (vehicleAvailability.loading) {
+                      return (
+                        <div className="flex items-center gap-2 truncate rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+                          <span className="truncate">
+                            กำลังตรวจสอบคิวรถใน tpp-car...
+                          </span>
+                        </div>
+                      )
+                    }
+                    if (vehicleAvailability.error) {
+                      return (
+                        <div className="flex items-center gap-2 truncate rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
+                          <span className="truncate">
+                            ⚠️ {vehicleAvailability.error}
+                          </span>
+                        </div>
+                      )
+                    }
+                    if (vehicleAvailability.bookings.length === 0) {
+                      const text = `✅ รถว่างทั้งวัน (ไม่มีคิวจองใน tpp-car วันที่ ${formattedDate})`
+                      return (
+                        <div
+                          title={text}
+                          className="flex items-center gap-2 truncate rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800"
+                        >
+                          <span className="truncate">{text}</span>
+                        </div>
+                      )
+                    }
+                    const bookedText = vehicleAvailability.bookings
+                      .map(
+                        (b) =>
+                          `${formatTime24H(b.start_time)}-${formatTime24H(
+                            b.end_time,
+                          )} น. (${b.department || '-'} - ${b.booker_name || '-'})`,
+                      )
+                      .join(', ')
+                    const fullMsg = `⚠️ มีคิวจองวันที่ ${formattedDate}: ${bookedText}`
+                    return (
+                      <div
+                        title={fullMsg}
+                        className="flex items-center gap-2 truncate rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800"
+                      >
+                        <span className="truncate">{fullMsg}</span>
+                      </div>
+                    )
+                  })()}
               </div>
 
               {/* Stops Builder */}
@@ -2663,6 +2765,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setStopsForm([createEmptyStop('TPP')])
+                    setSelectedVehicleId('')
                     setFormFeedback({ type: '', text: '' })
                   }}
                   className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"

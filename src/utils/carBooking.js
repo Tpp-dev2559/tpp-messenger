@@ -131,6 +131,27 @@ export function formatVehicleBadgeLabel(vehicleId, vehicles = []) {
 }
 
 /**
+ * Fetches active/completed tpp-car bookings overlapping a specific local date (YYYY-MM-DD).
+ */
+export async function fetchVehicleBookingsForDate(vehicleId, tripDate) {
+  if (!vehicleId || vehicleId === 'none' || !tripDate) return []
+  const dayStart = `${tripDate}T00:00:00+07:00`
+  const dayEnd = `${tripDate}T23:59:59+07:00`
+
+  const { data, error } = await supabase
+    .from('car_bookings')
+    .select('id, start_time, end_time, department, booker_name, status')
+    .eq('vehicle_id', vehicleId)
+    .in('status', ['pending', 'confirmed', 'completed'])
+    .lte('start_time', dayEnd)
+    .gte('end_time', dayStart)
+    .order('start_time', { ascending: true })
+
+  if (error) throw error
+  return data || []
+}
+
+/**
  * Completes a linked car_bookings return record and advances vehicle odometer when higher.
  */
 export async function completeCarBookingReturn({
