@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Camera,
+  Car,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -44,9 +45,11 @@ export default function MessengerMobileView({
   activeMessengers = [],
   locations,
   vehicles = [],
+  bookingsById = {},
   onStartCompleteStop,
   onEditPhoto,
   onPreviewPhoto,
+  onOpenReturnVehicle,
 }) {
   const [selectedMessenger, setSelectedMessenger] = useState(
     getInitialSelectedMessenger,
@@ -248,6 +251,16 @@ export default function MessengerMobileView({
             const firstPendingIdx = stops.findIndex(
               (s) => s.status !== 'completed',
             )
+            const hasCompanyVehicle = Boolean(trip.vehicle_id || trip.car_booking_id)
+            const linkedVehicle = trip.vehicle_id
+              ? vehicles.find((v) => v.id === trip.vehicle_id) || null
+              : null
+            const linkedBooking = trip.car_booking_id
+              ? bookingsById[trip.car_booking_id] || null
+              : null
+            const allStopsCompleted =
+              stops.length > 0 && stops.every((s) => s.status === 'completed')
+            const isVehicleReturned = linkedBooking?.status === 'completed'
 
             return (
               <div
@@ -533,6 +546,69 @@ export default function MessengerMobileView({
                           </div>
                         )
                       })}
+                    </div>
+                  )}
+
+                  {/* Company Vehicle Return Action (shown only when vehicle assigned) */}
+                  {hasCompanyVehicle && (
+                    <div className="mt-4 border-t border-slate-100 pt-3.5">
+                      {isVehicleReturned ? (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-800">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                            <span className="inline-flex items-center gap-1.5">
+                              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                              <span>คืนรถเรียบร้อยแล้ว</span>
+                            </span>
+                            {trip.vehicle_id && (
+                              <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                {formatVehicleBadgeLabel(trip.vehicle_id, vehicles)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-medium text-emerald-700 tabular-nums">
+                            <span>
+                              เลขไมล์คืน:{' '}
+                              {linkedBooking?.end_odometer !== null &&
+                              linkedBooking?.end_odometer !== undefined
+                                ? `${Number(linkedBooking.end_odometer).toLocaleString()} กม.`
+                                : '-'}
+                            </span>
+                            <span>
+                              ระดับน้ำมัน: {linkedBooking?.fuel_level || '-'}
+                            </span>
+                          </div>
+                          {linkedBooking?.return_note && (
+                            <div className="mt-1 text-[11px] text-emerald-700">
+                              หมายเหตุ: {linkedBooking.return_note}
+                            </div>
+                          )}
+                        </div>
+                      ) : allStopsCompleted ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenReturnVehicle?.(trip, linkedVehicle, linkedBooking)
+                          }
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.99]"
+                        >
+                          <Car className="h-4 w-4" />
+                          <span>บันทึกคืนรถ</span>
+                        </button>
+                      ) : (
+                        <div>
+                          <button
+                            type="button"
+                            disabled
+                            className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-200 px-4 py-2.5 text-sm font-bold text-slate-400"
+                          >
+                            <Car className="h-4 w-4" />
+                            <span>บันทึกคืนรถ</span>
+                          </button>
+                          <p className="mt-1.5 text-center text-[11px] font-medium text-slate-400">
+                            ส่งงานให้ครบทุกจุดเพื่อบันทึกคืนรถ
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

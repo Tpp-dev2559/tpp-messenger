@@ -131,6 +131,59 @@ export function formatVehicleBadgeLabel(vehicleId, vehicles = []) {
 }
 
 /**
+ * Completes a linked car_bookings return record and advances vehicle odometer when higher.
+ */
+export async function completeCarBookingReturn({
+  trip,
+  vehicle,
+  booking,
+  endOdometer,
+  fuelLevel,
+  returnNote,
+}) {
+  const prevOdometer = Number(vehicle?.current_odometer) || 0
+  const finalOdometer = Number(endOdometer)
+  const startOdometer = booking?.start_odometer ?? prevOdometer
+  const bookingId = trip?.car_booking_id || booking?.id || null
+
+  let updatedBooking = null
+
+  if (bookingId) {
+    const { data, error: bookingError } = await supabase
+      .from('car_bookings')
+      .update({
+        status: 'completed',
+        start_odometer: startOdometer,
+        end_odometer: finalOdometer,
+        fuel_level: fuelLevel,
+        return_note: (returnNote || '').trim() || null,
+      })
+      .eq('id', bookingId)
+      .select()
+      .single()
+
+    if (bookingError) throw bookingError
+    updatedBooking = data
+  }
+
+  const targetVehicleId = trip?.vehicle_id || vehicle?.id
+  if (targetVehicleId && finalOdometer > prevOdometer) {
+    const { error: vehicleError } = await supabase
+      .from('car_vehicles')
+      .update({ current_odometer: finalOdometer })
+      .eq('id', targetVehicleId)
+
+    if (vehicleError) throw vehicleError
+  }
+
+  return {
+    updatedBooking,
+    finalOdometer,
+    odometerUpdated: Boolean(targetVehicleId && finalOdometer > prevOdometer),
+  }
+}
+
+/**
  * Cancels a linked car_bookings record (used when clearing vehicle or deleting a trip).
  */
 export async function cancelCarBooking(carBookingId) {

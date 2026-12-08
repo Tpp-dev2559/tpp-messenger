@@ -40,6 +40,7 @@ import ReportTab from './components/ReportTab'
 import MessengerSelectField from './components/MessengerSelectField'
 import MessengerMobileView from './components/MessengerMobileView'
 import DashboardView from './components/DashboardView'
+import ReturnVehicleModal from './components/ReturnVehicleModal'
 import {
   createEmptyStop,
   DEFAULT_APP_SETTINGS,
@@ -67,6 +68,7 @@ import {
 } from './utils/routeOptimizer'
 import {
   cancelCarBooking,
+  completeCarBookingReturn,
   formatVehicleBadgeLabel,
   syncCarBookingForTrip,
 } from './utils/carBooking'
@@ -112,6 +114,8 @@ export default function App() {
   // POD modal & Lightbox preview state
   const [podTarget, setPodTarget] = useState(null)
   const [previewPhoto, setPreviewPhoto] = useState(null)
+  const [returnVehicleTarget, setReturnVehicleTarget] = useState(null)
+  const [bookingsById, setBookingsById] = useState({})
 
   // Locations state (Coordinate-based)
   const [locations, setLocations] = useState([])
@@ -179,6 +183,32 @@ export default function App() {
         ),
       }))
       setTrips(normalized)
+
+      const bookingIds = Array.from(
+        new Set(normalized.map((t) => t.car_booking_id).filter(Boolean)),
+      )
+      if (bookingIds.length > 0) {
+        try {
+          const { data: bookingRows, error: bookingErr } = await supabase
+            .from('car_bookings')
+            .select(
+              'id, status, start_time, end_time, destination, purpose, booker_name, department, phone_ext, driver_type, source_app, start_odometer, end_odometer, fuel_level, return_note',
+            )
+            .in('id', bookingIds)
+
+          if (!bookingErr && Array.isArray(bookingRows)) {
+            const map = {}
+            for (const row of bookingRows) {
+              map[row.id] = row
+            }
+            setBookingsById(map)
+          }
+        } catch (bookingFetchErr) {
+          console.warn('Could not load linked car_bookings:', bookingFetchErr)
+        }
+      } else {
+        setBookingsById({})
+      }
     } catch (err) {
       setErrorMessage(err.message || 'ไม่สามารถโหลดข้อมูลรอบวิ่งจาก Supabase ได้')
     } finally {
@@ -208,13 +238,13 @@ export default function App() {
       const [allowedRes, allRes] = await Promise.all([
         supabase
           .from('car_vehicles')
-          .select('*')
+          .select('id, name, plate_number, status, is_messenger_allowed, current_odometer')
           .eq('status', 'available')
           .eq('is_messenger_allowed', true)
           .order('name', { ascending: true }),
         supabase
           .from('car_vehicles')
-          .select('id, name, plate_number, status, is_messenger_allowed')
+          .select('id, name, plate_number, status, is_messenger_allowed, current_odometer')
           .order('name', { ascending: true }),
       ])
       if (!allowedRes.error) {
@@ -406,6 +436,7 @@ export default function App() {
     setPodTarget(null)
     setEditingTrip(null)
     setEditingStopTarget(null)
+    setReturnVehicleTarget(null)
     try {
       sessionStorage.removeItem(ROLE_STORAGE_KEY)
     } catch {
@@ -675,6 +706,69 @@ export default function App() {
             1,
           )} km)`,
         )
+      }
+      sendTelegramNotification(appSettings, lines.join('\n'))
+    }
+  }
+
+  async function handleConfirmReturnVehicle({
+    trip,
+    vehicle,
+    booking,
+    endOdometer,
+    fuelLevel,
+    returnNote,
+  }) {
+    const result = await completeCarBookingReturn({
+      trip,
+      vehicle,
+      booking,
+      endOdometer,
+      fuelLevel,
+      returnNote,
+    })
+
+    if (result.updatedBooking) {
+      setBookingsById((prev) => ({
+        ...prev,
+        [result.updatedBooking.id]: result.updatedBooking,
+      }))
+    }
+
+    if (result.odometerUpdated) {
+      const targetVehicleId = trip?.vehicle_id || vehicle?.id
+      const updateOdo = (list) =>
+        list.map((v) =>
+          v.id === targetVehicleId
+            ? { ...v, current_odometer: result.finalOdometer }
+            : v,
+        )
+      setAllVehicles(updateOdo)
+      setAllowedVehicles(updateOdo)
+    }
+
+    setReturnVehicleTarget(null)
+
+    if (
+      appSettings.telegram_enabled === 'true' &&
+      appSettings.telegram_notify_stop_done === 'true'
+    ) {
+      const vehicleLabel = formatVehicleBadgeLabel(
+        trip?.vehicle_id || vehicle?.id,
+        allVehicles,
+      )
+      const lines = [
+        `🚗 บันทึกคืนรถส่วนกลางเรียบร้อยแล้ว`,
+        `🚘 รถยนต์: ${vehicleLabel}`,
+        `📅 วันที่: ${formatDateDDMMYYYY(trip.trip_date)} | รอบออก: ${formatTime24H(
+          trip.departure_time,
+        )}`,
+        `🛵 พนักงาน: ${trip.messenger_name || '-'}`,
+        `⏱️ เลขไมล์คืน: ${Number(result.finalOdometer).toLocaleString()} กม.`,
+        `⛽ ระดับน้ำมัน: ${fuelLevel}`,
+      ]
+      if ((returnNote || '').trim()) {
+        lines.push(`📝 หมายเหตุ: ${returnNote.trim()}`)
       }
       sendTelegramNotification(appSettings, lines.join('\n'))
     }
@@ -1575,15 +1669,22 @@ export default function App() {
             onDateChange={setSelectedDate}
             trips={trips}
             loading={loading}
-            onRefresh={() => fetchTrips(selectedDate)}
+            onRefresh={() => {
+              fetchTrips(selectedDate)
+              fetchVehicles()
+            }}
             activeMessengers={activeMessengerList}
             locations={locations}
             vehicles={allVehicles}
+            bookingsById={bookingsById}
             onStartCompleteStop={(trip, stop) => setPodTarget({ trip, stop })}
             onEditPhoto={(trip, stop) =>
               setPodTarget({ trip, stop, mode: 'edit_photo' })
             }
             onPreviewPhoto={(photo) => setPreviewPhoto(photo)}
+            onOpenReturnVehicle={(trip, vehicle, booking) =>
+              setReturnVehicleTarget({ trip, vehicle, booking })
+            }
           />
         )}
 
@@ -2685,6 +2786,13 @@ export default function App() {
         locations={locations}
         onSaved={handleStopEdited}
         onClose={() => setEditingStopTarget(null)}
+      />
+
+      {/* Return Company Vehicle Modal (Messenger View) */}
+      <ReturnVehicleModal
+        target={returnVehicleTarget}
+        onConfirm={handleConfirmReturnVehicle}
+        onClose={() => setReturnVehicleTarget(null)}
       />
     </div>
   )
