@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   Camera,
+  Car,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -64,6 +65,11 @@ import {
   optimizeRouteOrder,
   rechainAndRecalculateStops,
 } from './utils/routeOptimizer'
+import {
+  cancelCarBooking,
+  formatVehicleBadgeLabel,
+  syncCarBookingForTrip,
+} from './utils/carBooking'
 
 const ROLE_STORAGE_KEY = 'tpp_messenger_role'
 
@@ -123,6 +129,9 @@ export default function App() {
   const [tripDate, setTripDate] = useState(getLocalTodayString)
   const [departureTime, setDepartureTime] = useState('08:30')
   const [messengerName, setMessengerName] = useState('แมสเซ็นเจอร์ 1')
+  const [selectedVehicleId, setSelectedVehicleId] = useState('')
+  const [allowedVehicles, setAllowedVehicles] = useState([])
+  const [allVehicles, setAllVehicles] = useState([])
   const [stopsForm, setStopsForm] = useState([createEmptyStop('TPP')])
   const [calculatingStopIds, setCalculatingStopIds] = useState({})
   const [optimizingFormRoute, setOptimizingFormRoute] = useState(false)
@@ -194,10 +203,36 @@ export default function App() {
     }
   }, [])
 
+  const fetchVehicles = useCallback(async () => {
+    try {
+      const [allowedRes, allRes] = await Promise.all([
+        supabase
+          .from('car_vehicles')
+          .select('*')
+          .eq('status', 'available')
+          .eq('is_messenger_allowed', true)
+          .order('name', { ascending: true }),
+        supabase
+          .from('car_vehicles')
+          .select('id, name, plate_number, status, is_messenger_allowed')
+          .order('name', { ascending: true }),
+      ])
+      if (!allowedRes.error) {
+        setAllowedVehicles(allowedRes.data || [])
+      }
+      if (!allRes.error) {
+        setAllVehicles(allRes.data || [])
+      }
+    } catch (err) {
+      console.warn('Could not load car_vehicles:', err)
+    }
+  }, [])
+
   useEffect(() => {
     fetchAppSettings()
     fetchLocations()
-  }, [fetchAppSettings, fetchLocations])
+    fetchVehicles()
+  }, [fetchAppSettings, fetchLocations, fetchVehicles])
 
   useEffect(() => {
     if (userRole) {
@@ -655,6 +690,10 @@ export default function App() {
     setDeletingTripId(trip.id)
     setErrorMessage('')
     try {
+      if (trip.car_booking_id) {
+        await cancelCarBooking(trip.car_booking_id)
+      }
+
       const { error: stopsError } = await supabase
         .from('trip_stops')
         .delete()
@@ -704,6 +743,10 @@ export default function App() {
       if (delStopError) throw delStopError
 
       if (isLastStop) {
+        if (trip.car_booking_id) {
+          await cancelCarBooking(trip.car_booking_id)
+        }
+
         const { error: delTripError } = await supabase
           .from('trips')
           .delete()
@@ -1235,7 +1278,22 @@ export default function App() {
     }
 
     setSubmitting(true)
+    let createdCarBookingId = null
     try {
+      const bookingResult = selectedVehicleId
+        ? await syncCarBookingForTrip({
+            selectedVehicleId,
+            existingBookingId: null,
+            tripDate,
+            departureTime,
+            messengerName,
+            stops: stopsForm,
+            staffPin: appSettings.staff_pin,
+          })
+        : { vehicle_id: null, car_booking_id: null }
+
+      createdCarBookingId = bookingResult.car_booking_id
+
       const { data: createdTrip, error: tripError } = await supabase
         .from('trips')
         .insert({
@@ -1243,6 +1301,8 @@ export default function App() {
           departure_time: departureTime,
           messenger_name: messengerName.trim(),
           status: 'pending',
+          vehicle_id: bookingResult.vehicle_id,
+          car_booking_id: bookingResult.car_booking_id,
         })
         .select()
         .single()
@@ -1264,14 +1324,21 @@ export default function App() {
       const { error: stopsError } = await supabase.from('trip_stops').insert(stopRows)
       if (stopsError) throw stopsError
 
+      const vehicleLabel = bookingResult.vehicle_id
+        ? formatVehicleBadgeLabel(bookingResult.vehicle_id, allVehicles)
+        : ''
+
       setFormFeedback({
         type: 'success',
         text: `บันทึกรอบวิ่งวันที่ ${formatDateDDMMYYYY(tripDate)} เวลา ${formatTime24H(
           departureTime,
-        )} (${stopRows.length} จุดแวะ) เรียบร้อยแล้ว`,
+        )} (${stopRows.length} จุดแวะ)${
+          vehicleLabel ? ` พร้อมจองรถส่วนกลาง ${vehicleLabel}` : ''
+        } เรียบร้อยแล้ว`,
       })
 
       setStopsForm([createEmptyStop('TPP')])
+      setSelectedVehicleId('')
 
       if (selectedDate === tripDate) {
         await fetchTrips(tripDate)
@@ -1298,6 +1365,7 @@ export default function App() {
           `🛵 เปิดรอบวิ่งงานใหม่`,
           `📅 วันที่: ${formatDateDDMMYYYY(tripDate)} | ออก: ${formatTime24H(departureTime)}`,
           `👤 พนักงาน: ${messengerName.trim()}`,
+          ...(vehicleLabel ? [`🚗 รถส่วนกลาง: ${vehicleLabel}`] : []),
           `📏 ระยะทางรวม: ${totalKm.toFixed(1)} km (${stopRows.length} จุดแวะ)`,
           '',
           ...stopLines,
@@ -1305,6 +1373,13 @@ export default function App() {
         sendTelegramNotification(appSettings, lines.join('\n'))
       }
     } catch (err) {
+      if (createdCarBookingId) {
+        try {
+          await cancelCarBooking(createdCarBookingId)
+        } catch {
+          // Best-effort rollback if trip save failed after booking
+        }
+      }
       setFormFeedback({
         type: 'error',
         text: err.message || 'เกิดข้อผิดพลาดในการบันทึกรอบวิ่ง',
@@ -1503,6 +1578,7 @@ export default function App() {
             onRefresh={() => fetchTrips(selectedDate)}
             activeMessengers={activeMessengerList}
             locations={locations}
+            vehicles={allVehicles}
             onStartCompleteStop={(trip, stop) => setPodTarget({ trip, stop })}
             onEditPhoto={(trip, stop) =>
               setPodTarget({ trip, stop, mode: 'edit_photo' })
@@ -1708,10 +1784,19 @@ export default function App() {
                         </div>
 
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-                          <span className="flex items-center gap-1.5">
-                            <User className="h-3.5 w-3.5 text-slate-400" />
-                            {trip.messenger_name || 'ไม่ระบุชื่อพนักงาน'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="flex items-center gap-1.5">
+                              <User className="h-3.5 w-3.5 text-slate-400" />
+                              {trip.messenger_name || 'ไม่ระบุชื่อพนักงาน'}
+                            </span>
+                            {trip.vehicle_id && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/30 bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+                                <span>
+                                  🚗 {formatVehicleBadgeLabel(trip.vehicle_id, allVehicles)}
+                                </span>
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-3">
                             <span>
                               สำเร็จ {tripCompletedCount}/{trip.trip_stops.length} จุด
@@ -2235,6 +2320,28 @@ export default function App() {
                     messengerList={activeMessengerList}
                   />
                 </div>
+
+                <div className="sm:col-span-3">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <Car className="h-3.5 w-3.5 text-blue-600" />
+                    <span>ใช้รถส่วนกลาง (จองใน tpp-car อัตโนมัติ)</span>
+                  </label>
+                  <select
+                    value={selectedVehicleId}
+                    onChange={(e) => setSelectedVehicleId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                  >
+                    <option value="">
+                      ไม่ใช้รถส่วนกลาง (รถจักรยานยนต์ / รถส่งเอกสาร)
+                    </option>
+                    {allowedVehicles.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                        {v.plate_number ? ` (${v.plate_number})` : ''} — พร้อมใช้งาน
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Stops Builder */}
@@ -2564,6 +2671,9 @@ export default function App() {
         trip={editingTrip}
         locations={locations}
         messengerList={activeMessengerList}
+        vehicles={allowedVehicles}
+        allVehicles={allVehicles}
+        staffPin={appSettings.staff_pin}
         isAdmin={isAdmin}
         onSaved={handleTripEdited}
         onClose={() => setEditingTrip(null)}

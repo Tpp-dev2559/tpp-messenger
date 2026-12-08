@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
+  Car,
   CheckCircle2,
   Link2,
   Loader2,
@@ -20,6 +21,7 @@ import {
   findLocationByName,
   hasValidCoordinates,
 } from '../utils/helpers'
+import { syncCarBookingForTrip } from '../utils/carBooking'
 
 function makeLocalKey() {
   return crypto.randomUUID
@@ -31,6 +33,9 @@ export default function EditTripModal({
   trip,
   locations,
   messengerList = [],
+  vehicles = [],
+  allVehicles = [],
+  staffPin = '',
   isAdmin = false,
   onSaved,
   onClose,
@@ -38,6 +43,7 @@ export default function EditTripModal({
   const [tripDate, setTripDate] = useState('')
   const [departureTime, setDepartureTime] = useState('')
   const [messengerName, setMessengerName] = useState('')
+  const [vehicleId, setVehicleId] = useState('')
   const [stops, setStops] = useState([])
   const [autoChainOrigin, setAutoChainOrigin] = useState(true)
   const [calculatingIds, setCalculatingIds] = useState({})
@@ -46,9 +52,29 @@ export default function EditTripModal({
 
   const osrmSeqRef = useRef({})
 
+  const vehicleOptions = useMemo(() => {
+    const list = vehicles.map((v) => ({
+      id: v.id,
+      label: `${v.name}${v.plate_number ? ` (${v.plate_number})` : ''} — พร้อมใช้งาน`,
+    }))
+    if (vehicleId && !list.some((v) => v.id === vehicleId)) {
+      const fallback = allVehicles.find((v) => v.id === vehicleId)
+      if (fallback) {
+        list.unshift({
+          id: fallback.id,
+          label: `${fallback.name}${
+            fallback.plate_number ? ` (${fallback.plate_number})` : ''
+          } — รถที่จองไว้เดิม`,
+        })
+      }
+    }
+    return list
+  }, [vehicles, allVehicles, vehicleId])
+
   useEffect(() => {
     if (!trip) {
       setStops([])
+      setVehicleId('')
       setErrorText('')
       return
     }
@@ -56,6 +82,7 @@ export default function EditTripModal({
     const dep = formatTime24H(trip.departure_time)
     setDepartureTime(dep === '-' ? '08:30' : dep)
     setMessengerName(trip.messenger_name || '')
+    setVehicleId(trip.vehicle_id || '')
     setStops(
       [...(trip.trip_stops || [])]
         .sort((a, b) => (a.stop_order ?? 0) - (b.stop_order ?? 0))
@@ -249,6 +276,16 @@ export default function EditTripModal({
 
     setSaving(true)
     try {
+      const bookingResult = await syncCarBookingForTrip({
+        selectedVehicleId: vehicleId || null,
+        existingBookingId: trip.car_booking_id || null,
+        tripDate,
+        departureTime,
+        messengerName,
+        stops,
+        staffPin,
+      })
+
       const originalIds = (trip.trip_stops || []).map((s) => s.id).filter(Boolean)
       const keptIds = new Set(stops.map((s) => s.id).filter(Boolean))
       const removedIds = originalIds.filter((id) => !keptIds.has(id))
@@ -320,6 +357,8 @@ export default function EditTripModal({
           departure_time: departureTime,
           messenger_name: messengerName.trim(),
           status: nextTripStatus,
+          vehicle_id: bookingResult.vehicle_id,
+          car_booking_id: bookingResult.car_booking_id,
         })
         .eq('id', trip.id)
 
@@ -407,6 +446,27 @@ export default function EditTripModal({
                   messengerList={messengerList}
                   currentAssignedName={trip?.messenger_name || ''}
                 />
+              </div>
+
+              <div className="sm:col-span-3">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <Car className="h-3.5 w-3.5 text-blue-600" />
+                  <span>ใช้รถส่วนกลาง (จองใน tpp-car อัตโนมัติ)</span>
+                </label>
+                <select
+                  value={vehicleId}
+                  onChange={(e) => setVehicleId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                >
+                  <option value="">
+                    ไม่ใช้รถส่วนกลาง (รถจักรยานยนต์ / รถส่งเอกสาร)
+                  </option>
+                  {vehicleOptions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

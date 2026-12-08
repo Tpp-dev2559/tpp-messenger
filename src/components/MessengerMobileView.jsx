@@ -23,6 +23,7 @@ import {
   hasValidCoordinates,
   STATUS_BADGES,
 } from '../utils/helpers'
+import { formatVehicleBadgeLabel } from '../utils/carBooking'
 
 const MESSENGER_STORAGE_KEY = 'tpp_selected_messenger'
 
@@ -42,6 +43,7 @@ export default function MessengerMobileView({
   onRefresh,
   activeMessengers = [],
   locations,
+  vehicles = [],
   onStartCompleteStop,
   onEditPhoto,
   onPreviewPhoto,
@@ -272,10 +274,17 @@ export default function MessengerMobileView({
                   </div>
 
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-                    <span className="flex items-center gap-1.5">
-                      <User className="h-3.5 w-3.5 text-slate-400" />
-                      {trip.messenger_name || 'ไม่ระบุชื่อพนักงาน'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <User className="h-3.5 w-3.5 text-slate-400" />
+                        {trip.messenger_name || 'ไม่ระบุชื่อพนักงาน'}
+                      </span>
+                      {trip.vehicle_id && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/30 bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+                          <span>🚗 {formatVehicleBadgeLabel(trip.vehicle_id, vehicles)}</span>
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-3 tabular-nums">
                       <span>
                         สำเร็จ {tripCompletedCount}/{stops.length} จุด
