@@ -180,7 +180,7 @@ tpp-messenger/
 │   │   ├── PinKeypadModal.jsx      # แป้นพิมพ์รหัส PIN 4 หลัก
 │   │   ├── PodUploadModal.jsx      # หน้าต่างถ่าย/บีบอัด/อัปโหลดรูป POD
 │   │   ├── ReportTab.jsx           # รายงานรายวัน/ช่วงวันที่/รายเดือน, ค่าน้ำมัน, Export CSV
-│   │   └── TimePicker24H.jsx       # ตัวเลือกเวลา 24 ชั่วโมง HH:mm
+│   │   └── TimeInput24.tsx         # ช่องกรอกเวลา 24 ชั่วโมง HH:mm (พิมพ์ตัวเลขอัตโนมัติ)
 │   ├── utils/
 │   │   ├── dateTime.js             # ยูทิลิตี้จัดรูปแบบ DD/MM/YYYY และ HH:mm
 │   │   ├── helpers.js              # ฟังก์ชัน OSRM, Google Maps URL, บีบอัดรูป, Telegram

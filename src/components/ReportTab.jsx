@@ -272,33 +272,30 @@ export default function ReportTab({
                 <button
                   type="button"
                   onClick={() => setFilterMode('daily')}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    filterMode === 'daily'
-                      ? 'bg-white text-blue-600 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${filterMode === 'daily'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   รายวัน
                 </button>
                 <button
                   type="button"
                   onClick={() => setFilterMode('range')}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    filterMode === 'range'
-                      ? 'bg-white text-blue-600 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${filterMode === 'range'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   ช่วงวันที่
                 </button>
                 <button
                   type="button"
                   onClick={() => setFilterMode('monthly')}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    filterMode === 'monthly'
-                      ? 'bg-white text-blue-600 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${filterMode === 'monthly'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   รายเดือน
                 </button>
@@ -834,7 +831,8 @@ export default function ReportTab({
               </tfoot>
             </table>
           </div>
-        )}
+        )
+        }
       </section>
     </div>
   )

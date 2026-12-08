@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import DatePickerField from './DatePickerField'
-import TimePicker24H from './TimePicker24H'
+import TimeInput24 from './TimeInput24'
 import MessengerSelectField from './MessengerSelectField'
 import { formatTime24H } from '../utils/dateTime'
 import {
@@ -388,11 +388,11 @@ export default function EditTripModal({
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   เวลาออกจากบริษัท (24 ชม.) *
                 </label>
-                <TimePicker24H
+                <TimeInput24
                   value={departureTime}
                   onChange={setDepartureTime}
                   required
-                  className="w-full justify-center"
+                  className="w-full"
                 />
               </div>
 
@@ -592,14 +592,14 @@ export default function EditTripModal({
                         <label className="mb-1 block text-xs font-semibold text-slate-600">
                           กำหนดเสร็จ (24 ชม.) *
                         </label>
-                        <TimePicker24H
+                        <TimeInput24
                           required
                           compact
                           value={stop.due_time}
                           onChange={(val) =>
                             handleStopChange(idx, 'due_time', val)
                           }
-                          className="w-full justify-center"
+                          className="w-full"
                         />
                       </div>
                     </div>

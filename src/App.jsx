@@ -32,7 +32,7 @@ import PhotoLightboxModal from './components/PhotoLightboxModal'
 import AdminSettingsTab from './components/AdminSettingsTab'
 import LocationsTab from './components/LocationsTab'
 import DatePickerField from './components/DatePickerField'
-import TimePicker24H from './components/TimePicker24H'
+import TimeInput24 from './components/TimeInput24'
 import EditTripModal from './components/EditTripModal'
 import EditStopModal from './components/EditStopModal'
 import ReportTab from './components/ReportTab'
@@ -2015,14 +2015,14 @@ export default function App() {
                                   <label className="mb-1 block text-xs font-semibold text-slate-600">
                                     กำหนดเสร็จ (24 ชม.) *
                                   </label>
-                                  <TimePicker24H
+                                  <TimeInput24
                                     required
                                     compact
                                     value={insertStopForm.due_time}
                                     onChange={(val) =>
                                       handleInsertStopFieldChange('due_time', val)
                                     }
-                                    className="w-full justify-center"
+                                    className="w-full"
                                   />
                                 </div>
 
@@ -2216,11 +2216,11 @@ export default function App() {
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     เวลาออกจากบริษัท (24 ชม.) *
                   </label>
-                  <TimePicker24H
+                  <TimeInput24
                     required
                     value={departureTime}
                     onChange={setDepartureTime}
-                    className="w-full justify-center"
+                    className="w-full"
                   />
                 </div>
 
@@ -2424,13 +2424,13 @@ export default function App() {
                               <label className="mb-1 block text-xs font-semibold text-slate-600">
                                 กำหนดเสร็จ (24 ชม.) *
                               </label>
-                              <TimePicker24H
+                              <TimeInput24
                                 required
                                 value={stop.due_time}
                                 onChange={(val) =>
                                   handleStopFieldChange(idx, 'due_time', val)
                                 }
-                                className="w-full justify-center"
+                                className="w-full"
                               />
                             </div>
                           </div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Loader2, Pencil, X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import TimePicker24H from './TimePicker24H'
+import TimeInput24 from './TimeInput24'
 import { formatTime24H } from '../utils/dateTime'
 import {
   fetchOsrmRoadDistanceKm,
@@ -309,11 +309,11 @@ export default function EditStopModal({ target, locations, onSaved, onClose }) {
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 กำหนดเสร็จ (24 ชม.) *
               </label>
-              <TimePicker24H
+              <TimeInput24
                 required
                 value={form.due_time}
                 onChange={(val) => handleFieldChange('due_time', val)}
-                className="w-full justify-center"
+                className="w-full"
               />
             </div>
           </div>
