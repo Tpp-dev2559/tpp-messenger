@@ -97,7 +97,7 @@ export default function MessengerMobileView({
     let totalDistance = 0
 
     for (const trip of filteredTrips) {
-      for (const stop of trip.trip_stops) {
+      for (const stop of trip.trip_stops || []) {
         totalStops += 1
         if (stop.status === 'completed') completedStops += 1
         totalDistance += Number(stop.distance_km) || 0

@@ -148,6 +148,9 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false)
   const [formFeedback, setFormFeedback] = useState({ type: '', text: '' })
 
+  const canManageTrips = userRole === 'staff' || userRole === 'admin'
+  const isAdmin = userRole === 'admin'
+
   const osrmSeqRef = useRef({})
 
   const fetchAppSettings = useCallback(async () => {
@@ -506,9 +509,6 @@ export default function App() {
       prev && activeMessengerList.includes(prev) ? prev : activeMessengerList[0],
     )
   }, [loadingSettings, activeTab, activeMessengerList])
-
-  const canManageTrips = userRole === 'staff' || userRole === 'admin'
-  const isAdmin = userRole === 'admin'
 
   function canDeleteTrip(trip) {
     if (isAdmin) return true
