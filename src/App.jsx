@@ -1573,11 +1573,17 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <img
-                src={`${import.meta.env.BASE_URL}logo.png`}
-                alt="TPP Logo"
-                className="h-10 w-10 shrink-0 rounded-xl object-contain shadow-xs"
-              />
+              <a
+                href="https://portal.tpppack.com/"
+                title="กลับหน้าหลัก TPP Portal"
+                className="shrink-0 cursor-pointer transition hover:opacity-85"
+              >
+                <img
+                  src={`${import.meta.env.BASE_URL}logo.png`}
+                  alt="TPP Logo"
+                  className="h-10 w-10 rounded-xl object-contain shadow-xs"
+                />
+              </a>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-lg font-bold tracking-tight text-slate-900">
